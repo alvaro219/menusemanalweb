@@ -8,7 +8,7 @@ import { ConfirmModalService } from '../../components/confirm-modal/confirm-moda
 import { ShareSheetComponent } from '../../components/share-sheet/share-sheet.component';
 import {
   Meal, MealTime, DayMenu, DayMealEntry, WeeklyMenu, MenuConfig, CustomMealType,
-  WEEKDAYS, WEEKEND, ALL_DAYS, ANY_MEAL_TIME, DEFAULT_MEAL_TIMES, getTypeInfo, allTypeKeys, TypeInfo
+  WEEKDAYS, WEEKEND, ALL_DAYS, ANY_MEAL_TIME, DEFAULT_MEAL_TIMES, getTypeInfo, allTypeKeys, TypeInfo, getPreferredDays
 } from '../../models/meal.model';
 
 const EMPTY_LABEL = 'Sin asignar';
@@ -379,7 +379,10 @@ export class MenuComponent implements OnInit {
     if (available.length === 0) available = this.meals.filter(m => this.fitsTime(m, mealTimeName));
     if (available.length > 1 && avoidId) available = available.filter(m => m.id !== avoidId);
     if (day) {
-      const free = available.filter(m => !m.preferred_day || m.preferred_day === day || !menuDays.includes(m.preferred_day));
+      const free = available.filter(m => {
+        const pref = getPreferredDays(m).filter(d => menuDays.includes(d));
+        return pref.length === 0 || pref.includes(day);
+      });
       if (free.length > 0) available = free;
     }
     if (available.length === 0) return null;
@@ -394,44 +397,51 @@ export class MenuComponent implements OnInit {
 
   /**
    * Fills the given days:
-   *  1. meals with a preferred day go on that day (if several want the same slot, one wins at random);
-   *  2. the ones that lost go to a random free slot on another day;
+   *  1. meals with preferred days go on one of them. Meals are placed in random order (those with fewer
+   *     options first) and each tries its days in random order, so clashes are settled at random;
+   *  2. a meal whose preferred days are all taken goes to a random free slot on another day;
    *  3. everything else is picked at random.
    * `used` = meals already in the menu (they won't be repeated) and is updated.
    */
   private fillDays(dayNames: string[], used: Set<string>, menuDays: string[] = dayNames): DayMenu[] {
     const grid: (Meal | null)[][] = dayNames.map(() => this.mealTimes.map(() => null));
-    const displaced: Meal[] = [];
-
-    // 1) Preferred days
-    dayNames.forEach((day, di) => {
-      const wanting = this.meals.filter(m => m.preferred_day === day && !used.has(m.id!));
-      if (wanting.length === 0) return;
-      const placed = new Set<Meal>();
-      this.mealTimes.forEach((mt, mi) => {
-        const fit = wanting.filter(m => !placed.has(m) && this.fitsTime(m, mt.name));
-        if (fit.length === 0) return;
-        // A meal made for this exact time beats an "any time" one
-        const specific = fit.filter(m => m.meal_time === mt.name);
-        const chosen = this.weightedPick(specific.length ? specific : fit);
-        grid[di][mi] = chosen;
-        placed.add(chosen);
-      });
-      for (const m of wanting) {
-        used.add(m.id!);
-        if (!placed.has(m)) displaced.push(m);
+    const shuffle = <T>(list: T[]): T[] => {
+      const a = [...list];
+      for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
       }
-    });
+      return a;
+    };
+    const freeSlots = (m: Meal, di: number) =>
+      this.mealTimes.map((_, mi) => mi).filter(mi => !grid[di][mi] && this.fitsTime(m, this.mealTimes[mi].name));
+    const randomOf = <T>(list: T[]) => list[Math.floor(Math.random() * list.length)];
 
-    // 2) Clashes: a random free slot on another day
-    for (const m of displaced.sort(() => Math.random() - 0.5)) {
+    // 1) Preferred days. Shuffle first, then stable-sort by number of options: ties stay random.
+    const wanting = shuffle(this.meals.filter(m => !used.has(m.id!)))
+      .map(m => ({ meal: m, days: shuffle(getPreferredDays(m).filter(d => dayNames.includes(d))) }))
+      .filter(w => w.days.length > 0)
+      .sort((a, b) => a.days.length - b.days.length);
+
+    const displaced: Meal[] = [];
+    for (const { meal, days } of wanting) {
+      used.add(meal.id!);
+      const target = days
+        .map(day => ({ di: dayNames.indexOf(day), slots: freeSlots(meal, dayNames.indexOf(day)) }))
+        .find(t => t.slots.length > 0);
+      if (!target) { displaced.push(meal); continue; }
+      // A meal for this exact time goes in its own slot; an "any time" one in any free slot of that day.
+      const specific = target.slots.filter(mi => this.mealTimes[mi].name === meal.meal_time);
+      grid[target.di][randomOf(specific.length ? specific : target.slots)] = meal;
+    }
+
+    // 2) All its days were taken: a random free slot on another day
+    for (const meal of displaced) {
       const free: [number, number][] = [];
-      grid.forEach((row, di) => row.forEach((cell, mi) => {
-        if (!cell && this.fitsTime(m, this.mealTimes[mi].name)) free.push([di, mi]);
-      }));
+      dayNames.forEach((_, di) => freeSlots(meal, di).forEach(mi => free.push([di, mi])));
       if (free.length === 0) continue;
-      const [di, mi] = free[Math.floor(Math.random() * free.length)];
-      grid[di][mi] = m;
+      const [di, mi] = randomOf(free);
+      grid[di][mi] = meal;
     }
 
     // 3) The rest, at random

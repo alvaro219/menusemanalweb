@@ -66,7 +66,7 @@ El proyecto incluye un workflow de GitHub Actions (`.github/workflows/deploy.yml
   - **Ingredientes del menú**: añade lo que necesitan las comidas de la semana (se puede pulsar de nuevo sin duplicar).
   - Marca lo que ya está en el carrito y compártela por WhatsApp, copiándola o enviándola a un amigo de la app.
 - **Comidas**: biblioteca con ingredientes, momento del día (o *Cualquiera*), tipo, favoritas y opción de ocultarlas del generador.
-  - **Día preferido** (📌): al generar, la comida sale ese día. Si varias piden el mismo día y momento, una se queda y las demás van a otro día al azar.
+  - **Días preferidos** (📌, uno o varios): al generar, la comida sale en uno de ellos. Si coinciden varias, el reparto es al azar (primero las que tienen menos opciones) y, si todos sus días están ocupados, va a otro día libre.
 - **Amigos**: búsqueda por usuario, solicitudes y bandeja de lo recibido (menús, comidas y listas de la compra, que se pueden importar).
 - **Ajustes**: perfil, momentos del día, tipos de comida, variedad al generar y colores.
 

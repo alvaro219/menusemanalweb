@@ -17,7 +17,7 @@ export interface Meal {
   is_favorite: boolean;
   is_hidden: boolean;
   ingredients?: string[];
-  /** Day this meal usually goes on (e.g. "Viernes"); null = any day. */
+  /** Days this meal usually goes on, comma-separated (e.g. "Martes,Jueves"); null = any day. Use getPreferredDays(). */
   preferred_day?: string | null;
   custom_type_id?: string | null;
   user_id?: string;
@@ -169,6 +169,18 @@ export function getTypeInfo(type: string | null | undefined, customTypes: Custom
 /** Default types + active custom types, as keys. */
 export function allTypeKeys(customTypes: CustomMealType[]): string[] {
   return [...Object.values(MealType), ...customTypes.filter(c => c.is_active).map(c => c.name)];
+}
+
+/** Preferred days of a meal, in week order. */
+export function getPreferredDays(meal: Pick<Meal, 'preferred_day'>): string[] {
+  const set = new Set((meal.preferred_day || '').split(',').map(d => d.trim()).filter(Boolean));
+  return ALL_DAYS.filter(d => set.has(d));
+}
+
+/** Stores preferred days in the single text column ("Martes,Jueves"), or null for none. */
+export function serializePreferredDays(days: string[]): string | null {
+  const ordered = ALL_DAYS.filter(d => days.includes(d));
+  return ordered.length ? ordered.join(',') : null;
 }
 
 export function slugify(text: string): string {
