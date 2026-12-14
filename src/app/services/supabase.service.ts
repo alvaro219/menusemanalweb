@@ -6,12 +6,11 @@ import {
   Meal, CustomMealType, MealTime, WeeklyMenu,
   FriendRequest, SharedMenu, UserProfile, MenuConfig
 } from '../models/meal.model';
-import { ShoppingList, DEFAULT_STAPLES } from '../models/shopping.model';
 
 /** Postgres / PostgREST error codes meaning "this table/column doesn't exist yet". */
 const MISSING_SCHEMA_CODES = new Set(['42P01', '42703', 'PGRST204', 'PGRST205', 'PGRST200']);
 
-function isMissingSchema(err: any): boolean {
+export function isMissingSchema(err: any): boolean {
   return !!err && (MISSING_SCHEMA_CODES.has(err.code) || /does not exist|could not find/i.test(err.message || ''));
 }
 
@@ -31,8 +30,6 @@ export class SupabaseService {
 
   /** False once we detect the `meals.ingredients` column is missing (migration not applied). */
   ingredientsSupported = true;
-  /** False once we detect the `shopping_lists` table is missing; the list is then kept in localStorage. */
-  shoppingTableSupported = true;
 
   user$ = this._user.asObservable();
   session$ = this._session.asObservable();
@@ -52,6 +49,11 @@ export class SupabaseService {
       this._user.next(session?.user ?? null);
       if (!this._sessionReady.value) this._sessionReady.next(true);
     });
+  }
+
+  /** Raw client, for realtime channels and RPCs. */
+  get client(): SupabaseClient {
+    return this.supabase;
   }
 
   get currentUser(): User | null {
@@ -432,56 +434,6 @@ export class SupabaseService {
   async deleteSharedMenu(id: string): Promise<void> {
     const { error } = await this.supabase.from('shared_menus').delete().eq('id', id);
     if (error) throw error;
-  }
-
-  // ───────────────────────── Shopping list ─────────────────────────
-  private get shoppingStorageKey() {
-    return `shopping_list_${this.uid}`;
-  }
-
-  private readLocalShopping(): ShoppingList | null {
-    try {
-      const raw = localStorage.getItem(this.shoppingStorageKey);
-      return raw ? JSON.parse(raw) : null;
-    } catch {
-      return null;
-    }
-  }
-
-  async getShoppingList(): Promise<ShoppingList> {
-    const fallback = this.readLocalShopping() || { items: [], staples: [...DEFAULT_STAPLES] };
-    if (!this.shoppingTableSupported) return fallback;
-    const { data, error } = await this.supabase
-      .from('shopping_lists')
-      .select('items, staples')
-      .eq('user_id', this.uid)
-      .maybeSingle();
-    if (error) {
-      if (isMissingSchema(error)) {
-        this.shoppingTableSupported = false;
-        return fallback;
-      }
-      throw error;
-    }
-    if (!data) return fallback;
-    return { items: data.items || [], staples: data.staples || [] };
-  }
-
-  async saveShoppingList(list: ShoppingList): Promise<void> {
-    // Always keep a local copy so the list works offline in the supermarket.
-    try { localStorage.setItem(this.shoppingStorageKey, JSON.stringify(list)); } catch { /* quota */ }
-    if (!this.shoppingTableSupported) return;
-    const { error } = await this.supabase
-      .from('shopping_lists')
-      .upsert({ user_id: this.uid, items: list.items, staples: list.staples, updated_at: new Date().toISOString() },
-        { onConflict: 'user_id' });
-    if (error) {
-      if (isMissingSchema(error)) {
-        this.shoppingTableSupported = false;
-        return;
-      }
-      throw error;
-    }
   }
 
   // ───────────────────────── Profile ─────────────────────────

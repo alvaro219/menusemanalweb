@@ -8,12 +8,20 @@ export interface ShoppingItem {
   source: 'menu' | 'manual';
   /** Meals that need this item (only for source = 'menu'). */
   for_meals?: string[];
+  /** Who added it (shared lists). */
+  added_by?: string;
 }
 
 export interface ShoppingList {
   items: ShoppingItem[];
   /** Things bought often (milk, bread…), added with one tap. */
   staples: string[];
+}
+
+export interface ListPerson {
+  id: string;
+  name: string;
+  username?: string;
 }
 
 export interface ShoppingCategory {

@@ -4,6 +4,7 @@ import { RouterOutlet, RouterLink, RouterLinkActive, Router, NavigationEnd } fro
 import { Subscription, filter } from 'rxjs';
 import { SupabaseService } from '../../services/supabase.service';
 import { ThemeService } from '../../services/theme.service';
+import { ShoppingService } from '../../services/shopping.service';
 import { ConfirmModalService } from '../confirm-modal/confirm-modal.service';
 
 interface NavItem {
@@ -34,7 +35,7 @@ interface NavItem {
                class="relative flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-medium text-slate-400 hover:text-slate-200 hover:bg-white/5 transition-all">
               <span class="material-icons-round text-lg">{{ item.icon }}</span>
               <span class="hidden md:inline">{{ item.label }}</span>
-              <span *ngIf="item.path === '/friends' && pendingRequests > 0" class="nav-badge">{{ pendingRequests }}</span>
+              <span *ngIf="badges[item.path]" class="nav-badge">{{ badges[item.path] }}</span>
             </a>
           </nav>
 
@@ -56,7 +57,7 @@ interface NavItem {
              class="relative flex flex-col items-center gap-0.5 pt-2 pb-2.5 text-slate-500 transition-colors active:bg-white/5">
             <span class="material-icons-round text-[22px]">{{ item.icon }}</span>
             <span class="text-[10px] font-medium">{{ item.label }}</span>
-            <span *ngIf="item.path === '/friends' && pendingRequests > 0" class="nav-badge !top-1 !right-[calc(50%-20px)]">{{ pendingRequests }}</span>
+            <span *ngIf="badges[item.path]" class="nav-badge !top-1 !right-[calc(50%-20px)]">{{ badges[item.path] }}</span>
           </a>
         </div>
       </nav>
@@ -79,7 +80,8 @@ export class LayoutComponent implements OnInit, OnDestroy {
     { path: '/friends', icon: 'people', label: 'Amigos' },
     { path: '/config', icon: 'settings', label: 'Ajustes' },
   ];
-  pendingRequests = 0;
+  /** Counters shown on the nav: friend requests and shopping-list invitations. */
+  badges: Record<string, number> = {};
   private sub?: Subscription;
 
   constructor(
@@ -87,6 +89,7 @@ export class LayoutComponent implements OnInit, OnDestroy {
     private router: Router,
     private themeService: ThemeService,
     private confirm: ConfirmModalService,
+    private shopping: ShoppingService,
   ) {}
 
   ngOnInit() {
@@ -103,7 +106,11 @@ export class LayoutComponent implements OnInit, OnDestroy {
   }
 
   private async refreshBadge() {
-    this.pendingRequests = await this.supabase.getPendingRequestsCount();
+    const [requests, invites] = await Promise.all([
+      this.supabase.getPendingRequestsCount(),
+      this.shopping.countInvitations(),
+    ]);
+    this.badges = { '/friends': requests, '/shopping': invites };
   }
 
   async logout() {

@@ -61,20 +61,22 @@ El proyecto incluye un workflow de GitHub Actions (`.github/workflows/deploy.yml
   - Añade cualquier cosa, sea comida o no (patatas de bolsa, leche, especias, detergente…). Acepta varias a la vez separadas por comas y cantidades (`2 kg patatas`, `cerveza x6`).
   - Se ordena sola por secciones del súper (fruta y verdura, lácteos, despensa, especias, limpieza…). La sección se puede cambiar a mano.
   - **Básicos**: lo que compras siempre, a un toque.
+  - **Cada semana** (recurrentes): marca básicos como agua o leche y se añaden solos a la lista al empezar cada semana. Cada usuario tiene los suyos.
+  - **Compartida en tiempo real**: invita a tu pareja o familia (deben ser amigos en la app). Todos editáis la misma lista y veis al instante lo que añade o marca cada uno.
   - **Ingredientes del menú**: añade lo que necesitan las comidas de la semana (se puede pulsar de nuevo sin duplicar).
   - Marca lo que ya está en el carrito y compártela por WhatsApp, copiándola o enviándola a un amigo de la app.
 - **Comidas**: biblioteca con ingredientes, momento del día (o *Cualquiera*), tipo, favoritas y opción de ocultarlas del generador.
 - **Amigos**: búsqueda por usuario, solicitudes y bandeja de lo recibido (menús, comidas y listas de la compra, que se pueden importar).
 - **Ajustes**: perfil, momentos del día, tipos de comida, variedad al generar y colores.
 
-## Migración de base de datos (lista de la compra)
+## Migraciones de base de datos
 
-Ejecuta una vez `supabase/migrations/20261214_shopping_list.sql` en **Supabase → SQL Editor**. Añade:
+Ejecuta en **Supabase → SQL Editor**, en este orden (son idempotentes):
 
-- la columna `meals.ingredients`
-- la tabla `shopping_lists` (una por usuario, con RLS)
+1. `supabase/migrations/20261214_shopping_list.sql`: columna `meals.ingredients` y tabla `shopping_lists`.
+2. `supabase/migrations/20261215_shared_shopping_list.sql`: tabla `shopping_items` (un artículo por fila), miembros e invitaciones, recurrentes, funciones RPC y publicación Realtime.
 
-Hasta que se ejecute, la app sigue funcionando: la lista se guarda solo en el navegador y los ingredientes no se guardan (se muestra un aviso).
+Hasta que se ejecuten, la app sigue funcionando: la lista se guarda solo en el navegador (con recurrentes, pero sin compartir) y los ingredientes no se guardan. Se muestra un aviso.
 
 ## PHP API (Opcional)
 
@@ -89,6 +91,7 @@ src/app/
 │   └── shopping.model.ts          # Lista de la compra: secciones, categoría automática, parseo
 ├── services/
 │   ├── supabase.service.ts        # Acceso a datos (Supabase)
+│   ├── shopping.service.ts        # Lista de la compra: tiempo real, invitaciones, recurrentes
 │   ├── theme.service.ts           # Colores del tema
 │   └── auth-errors.ts             # Mensajes de error de login en español
 ├── guards/auth.guard.ts

@@ -115,7 +115,7 @@ const EMPTY_LABEL = 'Sin asignar';
       </div>
 
       <!-- Card view -->
-      <div *ngIf="view === 'cards' && weeklyMenu" class="grid gap-3 sm:gap-4 md:grid-cols-2 xl:grid-cols-3">
+      <div *ngIf="view === 'cards' && weeklyMenu" class="grid grid-cols-1 gap-3 sm:gap-4 md:grid-cols-2 xl:grid-cols-3">
         <div *ngFor="let day of weeklyMenu.days; let di = index"
              class="glass-card p-3 sm:p-4 animate-slide-up overflow-hidden hover:!translate-y-0"
              [ngClass]="{ '!border-sky-400/40': day.day === today }"
@@ -128,9 +128,9 @@ const EMPTY_LABEL = 'Sin asignar';
             <span *ngIf="day.day === today" class="text-[10px] uppercase tracking-wider font-semibold text-sky-300 bg-sky-500/15 px-1.5 py-0.5 rounded">Hoy</span>
           </div>
 
-          <div class="grid gap-1.5">
+          <div class="flex flex-col gap-1.5 min-w-0">
             <div *ngFor="let entry of day.meals; let mi = index"
-                 class="group flex items-center gap-1 sm:gap-2 pl-2 pr-1 py-1 rounded-xl bg-slate-800/40 transition-all"
+                 class="group flex items-center gap-1 sm:gap-2 pl-2 pr-1 py-1 rounded-xl bg-slate-800/40 transition-all min-w-0"
                  [ngClass]="{
                    'ring-2 ring-violet-400': isSwapSource(di, mi),
                    'ring-1 ring-violet-400/50 bg-violet-500/10': swapSource && !isSwapSource(di, mi) && entry.meal_time === swapSourceEntry?.meal_time,
@@ -153,7 +153,7 @@ const EMPTY_LABEL = 'Sin asignar';
                   </span>
                 </div>
                 <div class="flex-1 min-w-0">
-                  <span class="block text-sm truncate" [ngClass]="isEmpty(entry) ? 'text-slate-500 italic' : 'text-slate-100'">{{ entry.meal_name }}</span>
+                  <span class="block text-sm truncate" [title]="entry.meal_name" [ngClass]="isEmpty(entry) ? 'text-slate-500 italic' : 'text-slate-100'">{{ entry.meal_name }}</span>
                   <span class="text-[11px] text-slate-500">{{ getMealTimeEmoji(entry.meal_time) }} {{ getMealTimeLabel(entry.meal_time) }}</span>
                 </div>
               </button>

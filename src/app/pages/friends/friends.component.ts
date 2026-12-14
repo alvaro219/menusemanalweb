@@ -5,7 +5,7 @@ import { SupabaseService } from '../../services/supabase.service';
 import { ConfirmModalService } from '../../components/confirm-modal/confirm-modal.service';
 import { ToastService } from '../../components/toast/toast.service';
 import { FriendRequest, UserProfile, SharedMenu, Meal, SharedKind } from '../../models/meal.model';
-import { ShoppingItem, guessCategory, newItemId, sameItem } from '../../models/shopping.model';
+import { ShoppingService } from '../../services/shopping.service';
 
 @Component({
   selector: 'app-friends',
@@ -197,6 +197,7 @@ export class FriendsComponent implements OnInit {
     private supabase: SupabaseService,
     private confirmService: ConfirmModalService,
     private toast: ToastService,
+    private shopping: ShoppingService,
   ) {}
 
   get myId() { return this.supabase.currentUser?.id; }
@@ -371,27 +372,8 @@ export class FriendsComponent implements OnInit {
   }
 
   private async importShoppingItems(items: { name: string; quantity?: string; category?: string }[]) {
-    const list = await this.supabase.getShoppingList();
-    let added = 0;
-    for (const it of items) {
-      if (!it?.name) continue;
-      const existing = list.items.find(i => sameItem(i.name, it.name));
-      if (existing) {
-        if (existing.checked) { existing.checked = false; added++; }
-        continue;
-      }
-      const item: ShoppingItem = {
-        id: newItemId(),
-        name: it.name,
-        quantity: it.quantity,
-        category: it.category || guessCategory(it.name),
-        checked: false,
-        source: 'manual',
-      };
-      list.items.push(item);
-      added++;
-    }
-    await this.supabase.saveShoppingList(list);
+    await this.shopping.load();
+    const added = await this.shopping.add(items.filter(it => it?.name));
     this.toast.success(added > 0 ? `${added} artículo${added === 1 ? '' : 's'} añadido${added === 1 ? '' : 's'} a tu lista` : 'Ya tenías todo en tu lista');
   }
 
