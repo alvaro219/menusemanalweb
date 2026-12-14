@@ -47,8 +47,19 @@ import { capitalize } from '../../models/shopping.model';
           <span class="material-icons-round absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 text-xl">search</span>
           <input [(ngModel)]="searchQuery" placeholder="Buscar comidas o ingredientes…" class="input-field !pl-10">
         </div>
+        <div class="flex gap-1 p-1 rounded-xl bg-slate-800/40 overflow-x-auto no-scrollbar">
+          <button (click)="filterTime = null" class="flex-1 py-1.5 px-3 rounded-lg text-sm font-medium transition-all whitespace-nowrap"
+                  [ngClass]="!filterTime ? 'bg-sky-500/20 text-sky-300' : 'text-slate-400 hover:text-slate-300'">
+            Todas <span class="text-xs opacity-70">({{ countForTime(null) }})</span>
+          </button>
+          <button *ngFor="let mt of mealTimes" (click)="filterTime = mt.name"
+                  class="flex-1 py-1.5 px-3 rounded-lg text-sm font-medium transition-all whitespace-nowrap"
+                  [ngClass]="filterTime === mt.name ? 'bg-sky-500/20 text-sky-300' : 'text-slate-400 hover:text-slate-300'">
+            {{ mt.emoji }} {{ mt.display_name }} <span class="text-xs opacity-70">({{ countForTime(mt.name) }})</span>
+          </button>
+        </div>
         <div class="flex gap-1.5 overflow-x-auto no-scrollbar -mx-3 px-3 sm:mx-0 sm:px-0 sm:flex-wrap">
-          <button (click)="filterType = null" class="chip" [ngClass]="{ 'chip-active': !filterType }">Todos</button>
+          <button (click)="filterType = null" class="chip" [ngClass]="{ 'chip-active': !filterType }">Todos los tipos</button>
           <button (click)="showFavoritesOnly = !showFavoritesOnly" class="chip" [ngClass]="{ '!bg-pink-500/20 !text-pink-300 !border-pink-500/30': showFavoritesOnly }">
             <span class="material-icons-round text-xs">favorite</span> Favoritas
           </button>
@@ -210,6 +221,8 @@ export class MealsComponent implements OnInit {
   saving = false;
   searchQuery = '';
   filterType: string | null = null;
+  /** Meal time filter (comida, cena…); meals for "any" time match every option. */
+  filterTime: string | null = null;
   showFavoritesOnly = false;
   showModal = false;
   showShare = false;
@@ -264,6 +277,7 @@ export class MealsComponent implements OnInit {
 
   filteredMeals(): Meal[] {
     let list = this.meals;
+    if (this.filterTime) list = list.filter(m => this.matchesTime(m, this.filterTime!));
     if (this.filterType) list = list.filter(m => m.type === this.filterType);
     if (this.showFavoritesOnly) list = list.filter(m => m.is_favorite);
     const q = this.searchQuery.trim().toLowerCase();
@@ -277,13 +291,21 @@ export class MealsComponent implements OnInit {
   openAddModal() {
     this.editingMeal = null;
     this.formName = '';
-    this.formMealTime = this.mealTimes[0]?.name || 'comida';
+    this.formMealTime = this.filterTime || this.mealTimes[0]?.name || 'comida';
     this.formType = this.filterType || MealType.vegetables;
     this.formIngredients = [];
     this.formHidden = false;
     this.formPreferredDay = null;
     this.ingredientInput = '';
     this.showModal = true;
+  }
+
+  private matchesTime(meal: Meal, time: string): boolean {
+    return meal.meal_time === time || meal.meal_time === ANY_MEAL_TIME;
+  }
+
+  countForTime(time: string | null): number {
+    return time ? this.meals.filter(m => this.matchesTime(m, time)).length : this.meals.length;
   }
 
   openEditModal(meal: Meal) {
