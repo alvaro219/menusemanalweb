@@ -7,7 +7,7 @@ import { ToastService } from '../../components/toast/toast.service';
 import { ShareSheetComponent } from '../../components/share-sheet/share-sheet.component';
 import {
   Meal, MealType, MealTime, CustomMealType, DEFAULT_MEAL_TIMES, ANY_MEAL_TIME,
-  getTypeInfo, allTypeKeys, TypeInfo
+  getTypeInfo, allTypeKeys, TypeInfo, ALL_DAYS
 } from '../../models/meal.model';
 import { capitalize } from '../../models/shopping.model';
 
@@ -76,6 +76,7 @@ import { capitalize } from '../../models/shopping.model';
               <p class="text-xs text-slate-500 truncate">
                 {{ getMealTimeDisplay(meal.meal_time) }} · {{ type(meal.type).label }}
                 <span *ngIf="meal.ingredients?.length"> · {{ meal.ingredients!.length }} ingr.</span>
+                <span *ngIf="meal.preferred_day" class="text-sky-300/80"> · 📌 {{ meal.preferred_day }}</span>
               </p>
             </div>
           </button>
@@ -151,6 +152,19 @@ import { capitalize } from '../../models/shopping.model';
               <p class="text-[11px] text-slate-500 mt-1">Puedes escribir varios separados por comas.</p>
             </div>
 
+            <div *ngIf="supabase.preferredDaySupported">
+              <label class="block text-sm font-medium text-slate-300 mb-1.5">
+                Día preferido <span class="text-slate-500 font-normal">(opcional)</span>
+              </label>
+              <div class="grid grid-cols-4 sm:grid-cols-8 gap-1.5">
+                <button (click)="formPreferredDay = null" class="chip justify-center" [ngClass]="{ 'chip-active': !formPreferredDay }">Ninguno</button>
+                <button *ngFor="let d of days" (click)="formPreferredDay = d" class="chip justify-center" [ngClass]="{ 'chip-active': formPreferredDay === d }">
+                  {{ d.slice(0, 3) }}
+                </button>
+              </div>
+              <p class="text-[11px] text-slate-500 mt-1">Al generar el menú saldrá ese día. Si varias comidas piden el mismo día, una irá a otro día al azar.</p>
+            </div>
+
             <label *ngIf="editingMeal" class="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-800/40 cursor-pointer">
               <span>
                 <span class="block text-sm text-slate-200">Ocultar del generador</span>
@@ -206,6 +220,8 @@ export class MealsComponent implements OnInit {
   formType: string = MealType.vegetables;
   formIngredients: string[] = [];
   formHidden = false;
+  formPreferredDay: string | null = null;
+  readonly days = ALL_DAYS;
   ingredientInput = '';
 
   constructor(
@@ -242,7 +258,7 @@ export class MealsComponent implements OnInit {
   get sharePayload() {
     return {
       type: 'meals_library',
-      meals: this.meals.map(({ name, type, meal_time, ingredients }) => ({ name, type, meal_time, ingredients })),
+      meals: this.meals.map(({ name, type, meal_time, ingredients, preferred_day }) => ({ name, type, meal_time, ingredients, preferred_day })),
     };
   }
 
@@ -265,6 +281,7 @@ export class MealsComponent implements OnInit {
     this.formType = this.filterType || MealType.vegetables;
     this.formIngredients = [];
     this.formHidden = false;
+    this.formPreferredDay = null;
     this.ingredientInput = '';
     this.showModal = true;
   }
@@ -276,6 +293,7 @@ export class MealsComponent implements OnInit {
     this.formType = meal.type;
     this.formIngredients = [...(meal.ingredients || [])];
     this.formHidden = meal.is_hidden;
+    this.formPreferredDay = meal.preferred_day || null;
     this.ingredientInput = '';
     this.showModal = true;
   }
@@ -304,6 +322,7 @@ export class MealsComponent implements OnInit {
       meal_time: this.formMealTime,
       type: this.formType,
       ingredients: this.formIngredients,
+      preferred_day: this.formPreferredDay,
     };
     this.saving = true;
     try {

@@ -10,6 +10,9 @@ import {
 /** Postgres / PostgREST error codes meaning "this table/column doesn't exist yet". */
 const MISSING_SCHEMA_CODES = new Set(['42P01', '42703', 'PGRST204', 'PGRST205', 'PGRST200']);
 
+/** Columns added by migrations; the app keeps working without them. */
+const OPTIONAL_MEAL_COLUMNS = ['ingredients', 'preferred_day'];
+
 export function isMissingSchema(err: any): boolean {
   return !!err && (MISSING_SCHEMA_CODES.has(err.code) || /does not exist|could not find/i.test(err.message || ''));
 }
@@ -28,8 +31,13 @@ export class SupabaseService {
   private _session = new BehaviorSubject<Session | null>(null);
   private _sessionReady = new BehaviorSubject<boolean>(false);
 
-  /** False once we detect the `meals.ingredients` column is missing (migration not applied). */
-  ingredientsSupported = true;
+  /** Optional `meals` columns that don't exist yet in the database (migration not applied). */
+  private missingMealColumns = new Set<string>();
+
+  /** False if the `meals.ingredients` column is missing. */
+  get ingredientsSupported(): boolean { return !this.missingMealColumns.has('ingredients'); }
+  /** False if the `meals.preferred_day` column is missing. */
+  get preferredDaySupported(): boolean { return !this.missingMealColumns.has('preferred_day'); }
 
   user$ = this._user.asObservable();
   session$ = this._session.asObservable();
@@ -95,22 +103,44 @@ export class SupabaseService {
       .order('name');
     if (error) throw error;
     const meals = (data || []) as Meal[];
-    if (meals.length > 0 && !('ingredients' in meals[0])) this.ingredientsSupported = false;
-    return meals.map(m => ({ ...m, ingredients: m.ingredients || [] }));
+    if (meals.length > 0) {
+      for (const col of OPTIONAL_MEAL_COLUMNS) if (!(col in meals[0])) this.missingMealColumns.add(col);
+    }
+    return meals.map(m => ({ ...m, ingredients: m.ingredients || [], preferred_day: m.preferred_day ?? null }));
   }
 
-  /** Runs a meals write; if the `ingredients` column doesn't exist yet, retries without it. */
+  /** Removes columns the database doesn't have yet (migration not applied). */
+  private stripMissing<T extends Record<string, any>>(row: T): T {
+    const r: any = { ...row };
+    for (const col of this.missingMealColumns) delete r[col];
+    return r;
+  }
+
+  /** If the error is "column X doesn't exist" for an optional column, remember it and return true (retry). */
+  private learnMissingColumn(error: any, row: Record<string, any>): boolean {
+    if (!error || !isMissingSchema(error)) return false;
+    const msg = error.message || '';
+    const col = OPTIONAL_MEAL_COLUMNS.find(c => c in row && !this.missingMealColumns.has(c) && msg.includes(c))
+      ?? OPTIONAL_MEAL_COLUMNS.find(c => c in row && !this.missingMealColumns.has(c));
+    if (!col) return false;
+    this.missingMealColumns.add(col);
+    return true;
+  }
+
+  /** Runs a meals write, retrying without optional columns the database doesn't have yet. */
   private async writeMeal(payload: Partial<Meal>, run: (p: Partial<Meal>) => PromiseLike<{ data: any; error: any }>): Promise<Meal> {
-    const p = { ...payload };
-    if (!this.ingredientsSupported) delete p.ingredients;
+    let p = this.stripMissing(payload);
     let { data, error } = await run(p);
-    if (error && 'ingredients' in p && isMissingSchema(error)) {
-      this.ingredientsSupported = false;
-      delete p.ingredients;
+    while (error && this.learnMissingColumn(error, p)) {
+      p = this.stripMissing(payload);
       ({ data, error } = await run(p));
     }
     if (error) throw error;
-    return { ...data, ingredients: data?.ingredients || payload.ingredients || [] };
+    return {
+      ...data,
+      ingredients: data?.ingredients || payload.ingredients || [],
+      preferred_day: data?.preferred_day ?? payload.preferred_day ?? null,
+    };
   }
 
   async addMeal(meal: Partial<Meal>): Promise<Meal> {
@@ -120,12 +150,10 @@ export class SupabaseService {
 
   async addMeals(meals: Partial<Meal>[]): Promise<number> {
     if (meals.length === 0) return 0;
-    let rows = meals.map(m => ({ ...m, user_id: this.uid }));
-    if (!this.ingredientsSupported) rows = rows.map(({ ingredients, ...r }) => r);
-    let { error } = await this.supabase.from('meals').insert(rows);
-    if (error && isMissingSchema(error)) {
-      this.ingredientsSupported = false;
-      ({ error } = await this.supabase.from('meals').insert(rows.map(({ ingredients, ...r }) => r)));
+    const rows = meals.map(m => ({ ...m, user_id: this.uid }));
+    let { error } = await this.supabase.from('meals').insert(rows.map(r => this.stripMissing(r)));
+    while (error && this.learnMissingColumn(error, rows[0])) {
+      ({ error } = await this.supabase.from('meals').insert(rows.map(r => this.stripMissing(r))));
     }
     if (error) throw error;
     return rows.length;

@@ -362,6 +362,7 @@ export class FriendsComponent implements OnInit {
         type: m.type,
         meal_time: m.meal_time,
         ingredients: m.ingredients || [],
+        preferred_day: m.preferred_day || null,
         is_favorite: false,
         is_hidden: false,
       }));

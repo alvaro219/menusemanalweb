@@ -66,6 +66,7 @@ El proyecto incluye un workflow de GitHub Actions (`.github/workflows/deploy.yml
   - **Ingredientes del menú**: añade lo que necesitan las comidas de la semana (se puede pulsar de nuevo sin duplicar).
   - Marca lo que ya está en el carrito y compártela por WhatsApp, copiándola o enviándola a un amigo de la app.
 - **Comidas**: biblioteca con ingredientes, momento del día (o *Cualquiera*), tipo, favoritas y opción de ocultarlas del generador.
+  - **Día preferido** (📌): al generar, la comida sale ese día. Si varias piden el mismo día y momento, una se queda y las demás van a otro día al azar.
 - **Amigos**: búsqueda por usuario, solicitudes y bandeja de lo recibido (menús, comidas y listas de la compra, que se pueden importar).
 - **Ajustes**: perfil, momentos del día, tipos de comida, variedad al generar y colores.
 
@@ -75,6 +76,7 @@ Ejecuta en **Supabase → SQL Editor** (son idempotentes). Basta con el segundo,
 
 1. `supabase/migrations/20261214_shopping_list.sql`: columna `meals.ingredients` y tabla `shopping_lists`.
 2. `supabase/migrations/20261215_shared_shopping_list.sql`: tabla `shopping_items` (un artículo por fila), miembros e invitaciones, recurrentes, funciones RPC y publicación Realtime.
+3. `supabase/migrations/20261216_meal_preferred_day.sql`: columna `meals.preferred_day`.
 
 Hasta que se ejecuten, la app sigue funcionando: la lista se guarda solo en el navegador (con recurrentes, pero sin compartir) y los ingredientes no se guardan. Se muestra un aviso.
 

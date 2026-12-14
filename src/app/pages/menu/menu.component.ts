@@ -369,11 +369,19 @@ export class MenuComponent implements OnInit {
     return list[list.length - 1];
   }
 
-  private pickMeal(mealTimeName: string, usedIds: Set<string>, avoidId?: string): Meal | null {
+  /**
+   * Random meal for a slot. With `day`, meals that prefer a different day of the menu are avoided
+   * (unless nothing else is left).
+   */
+  private pickMeal(mealTimeName: string, usedIds: Set<string>, avoidId?: string, day?: string, menuDays: string[] = []): Meal | null {
     let available = this.meals.filter(m => this.fitsTime(m, mealTimeName) && !usedIds.has(m.id || ''));
     // When the library is small, allow repeats rather than leaving slots empty.
     if (available.length === 0) available = this.meals.filter(m => this.fitsTime(m, mealTimeName));
     if (available.length > 1 && avoidId) available = available.filter(m => m.id !== avoidId);
+    if (day) {
+      const free = available.filter(m => !m.preferred_day || m.preferred_day === day || !menuDays.includes(m.preferred_day));
+      if (free.length > 0) available = free;
+    }
     if (available.length === 0) return null;
 
     const desiredType = this.pickTypeByDistribution(mealTimeName);
@@ -384,16 +392,64 @@ export class MenuComponent implements OnInit {
     return this.weightedPick(available);
   }
 
-  private async buildMenu(dayNames: string[]) {
-    const used = new Set<string>();
-    const days: DayMenu[] = dayNames.map(day => ({
+  /**
+   * Fills the given days:
+   *  1. meals with a preferred day go on that day (if several want the same slot, one wins at random);
+   *  2. the ones that lost go to a random free slot on another day;
+   *  3. everything else is picked at random.
+   * `used` = meals already in the menu (they won't be repeated) and is updated.
+   */
+  private fillDays(dayNames: string[], used: Set<string>, menuDays: string[] = dayNames): DayMenu[] {
+    const grid: (Meal | null)[][] = dayNames.map(() => this.mealTimes.map(() => null));
+    const displaced: Meal[] = [];
+
+    // 1) Preferred days
+    dayNames.forEach((day, di) => {
+      const wanting = this.meals.filter(m => m.preferred_day === day && !used.has(m.id!));
+      if (wanting.length === 0) return;
+      const placed = new Set<Meal>();
+      this.mealTimes.forEach((mt, mi) => {
+        const fit = wanting.filter(m => !placed.has(m) && this.fitsTime(m, mt.name));
+        if (fit.length === 0) return;
+        // A meal made for this exact time beats an "any time" one
+        const specific = fit.filter(m => m.meal_time === mt.name);
+        const chosen = this.weightedPick(specific.length ? specific : fit);
+        grid[di][mi] = chosen;
+        placed.add(chosen);
+      });
+      for (const m of wanting) {
+        used.add(m.id!);
+        if (!placed.has(m)) displaced.push(m);
+      }
+    });
+
+    // 2) Clashes: a random free slot on another day
+    for (const m of displaced.sort(() => Math.random() - 0.5)) {
+      const free: [number, number][] = [];
+      grid.forEach((row, di) => row.forEach((cell, mi) => {
+        if (!cell && this.fitsTime(m, this.mealTimes[mi].name)) free.push([di, mi]);
+      }));
+      if (free.length === 0) continue;
+      const [di, mi] = free[Math.floor(Math.random() * free.length)];
+      grid[di][mi] = m;
+    }
+
+    // 3) The rest, at random
+    return dayNames.map((day, di) => ({
       day,
-      meals: this.mealTimes.map(mt => {
-        const meal = this.pickMeal(mt.name, used);
-        if (meal?.id) used.add(meal.id);
+      meals: this.mealTimes.map((mt, mi) => {
+        let meal = grid[di][mi];
+        if (!meal) {
+          meal = this.pickMeal(mt.name, used, undefined, day, menuDays);
+          if (meal?.id) used.add(meal.id);
+        }
         return this.entryFromMeal(mt.name, meal);
       }),
     }));
+  }
+
+  private async buildMenu(dayNames: string[]) {
+    const days = this.fillDays(dayNames, new Set<string>());
     this.weeklyMenu = { days, ...(this.weeklyMenu?.id ? { id: this.weeklyMenu.id } : {}) };
     await this.saveMenu();
   }
@@ -417,17 +473,8 @@ export class MenuComponent implements OnInit {
     if (this.hasWeekend) {
       this.weeklyMenu.days = this.weeklyMenu.days.filter(d => !WEEKEND.includes(d.day));
     } else {
-      const used = this.collectUsedIds();
-      for (const day of WEEKEND) {
-        this.weeklyMenu.days.push({
-          day,
-          meals: this.mealTimes.map(mt => {
-            const meal = this.pickMeal(mt.name, used);
-            if (meal?.id) used.add(meal.id);
-            return this.entryFromMeal(mt.name, meal);
-          }),
-        });
-      }
+      const menuDays = [...this.weeklyMenu.days.map(d => d.day), ...WEEKEND];
+      this.weeklyMenu.days.push(...this.fillDays(WEEKEND, this.collectUsedIds(), menuDays));
     }
     await this.saveMenu();
   }
@@ -435,7 +482,9 @@ export class MenuComponent implements OnInit {
   async randomizeMeal(di: number, mi: number) {
     if (!this.weeklyMenu) return;
     const entry = this.weeklyMenu.days[di].meals[mi];
-    const meal = this.pickMeal(entry.meal_time, this.collectUsedIds(entry), entry.meal_id);
+    const day = this.weeklyMenu.days[di].day;
+    const meal = this.pickMeal(entry.meal_time, this.collectUsedIds(entry), entry.meal_id, day,
+      this.weeklyMenu.days.map(d => d.day));
     if (!meal) {
       this.toast.info('No hay más comidas para este momento del día');
       return;

@@ -17,6 +17,8 @@ export interface Meal {
   is_favorite: boolean;
   is_hidden: boolean;
   ingredients?: string[];
+  /** Day this meal usually goes on (e.g. "Viernes"); null = any day. */
+  preferred_day?: string | null;
   custom_type_id?: string | null;
   user_id?: string;
 }
