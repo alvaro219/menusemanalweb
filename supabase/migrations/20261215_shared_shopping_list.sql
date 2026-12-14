@@ -1,6 +1,31 @@
 -- Menú Semanal · lista de la compra compartida en tiempo real
--- Ejecuta este script en Supabase → SQL Editor DESPUÉS de 20261214_shopping_list.sql.
+-- Ejecuta este script en Supabase → SQL Editor. Incluye todo lo de 20261214_shopping_list.sql,
+-- así que funciona tanto si ya ejecutaste aquel como si no.
 -- Es idempotente: se puede ejecutar varias veces.
+
+-- ─────────────────────────────────────────────────────────────
+-- 0) Base: ingredientes y tabla de listas (lo mismo que 20261214_shopping_list.sql)
+-- ─────────────────────────────────────────────────────────────
+alter table public.meals
+  add column if not exists ingredients text[] not null default '{}';
+
+create table if not exists public.shopping_lists (
+  user_id    uuid primary key references auth.users (id) on delete cascade,
+  items      jsonb       not null default '[]'::jsonb,
+  staples    jsonb       not null default '[]'::jsonb,
+  updated_at timestamptz not null default now()
+);
+alter table public.shopping_lists enable row level security;
+
+drop policy if exists "shopping_lists_insert_own" on public.shopping_lists;
+drop policy if exists "shopping_lists_update_own" on public.shopping_lists;
+drop policy if exists "shopping_lists_delete_own" on public.shopping_lists;
+create policy "shopping_lists_insert_own" on public.shopping_lists
+  for insert with check (auth.uid() = user_id);
+create policy "shopping_lists_update_own" on public.shopping_lists
+  for update using (auth.uid() = user_id) with check (auth.uid() = user_id);
+create policy "shopping_lists_delete_own" on public.shopping_lists
+  for delete using (auth.uid() = user_id);
 
 -- ─────────────────────────────────────────────────────────────
 -- 1) Miembros e invitaciones de cada lista

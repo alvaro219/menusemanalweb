@@ -71,7 +71,7 @@ El proyecto incluye un workflow de GitHub Actions (`.github/workflows/deploy.yml
 
 ## Migraciones de base de datos
 
-Ejecuta en **Supabase → SQL Editor**, en este orden (son idempotentes):
+Ejecuta en **Supabase → SQL Editor** (son idempotentes). Basta con el segundo, que ya incluye lo del primero:
 
 1. `supabase/migrations/20261214_shopping_list.sql`: columna `meals.ingredients` y tabla `shopping_lists`.
 2. `supabase/migrations/20261215_shared_shopping_list.sql`: tabla `shopping_items` (un artículo por fila), miembros e invitaciones, recurrentes, funciones RPC y publicación Realtime.
