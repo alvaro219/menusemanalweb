@@ -3,21 +3,21 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { SupabaseService } from '../../services/supabase.service';
 import { ConfirmModalService } from '../../components/confirm-modal/confirm-modal.service';
-import { CustomMealType } from '../../models/meal.model';
+import { RouterLink } from '@angular/router';
+import { ToastService } from '../../components/toast/toast.service';
+import { CustomMealType, MealType, getTypeInfo, slugify } from '../../models/meal.model';
 
 @Component({
   selector: 'app-meal-types',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, RouterLink],
   template: `
-    <div class="space-y-4 sm:space-y-6 animate-fade-in pb-4">
-      <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-4">
-        <div>
-          <h1 class="text-xl sm:text-2xl font-bold text-white flex items-center gap-2">
-            <span class="material-icons-round text-sky-400">category</span>
-            Tipos de Comida
-          </h1>
-          <p class="text-slate-400 text-sm mt-1">Tipos predefinidos + personalizados</p>
+    <div class="space-y-4 sm:space-y-6 animate-fade-in pb-4 max-w-2xl mx-auto">
+      <div class="flex items-center gap-2">
+        <a routerLink="/config" class="icon-btn -ml-2" aria-label="Volver"><span class="material-icons-round">arrow_back</span></a>
+        <div class="flex-1">
+          <h1 class="page-title">Tipos de comida</h1>
+          <p class="text-slate-400 text-sm">Predefinidos + los tuyos</p>
         </div>
         <button (click)="openAddModal()" class="btn-primary flex items-center gap-2 text-sm">
           <span class="material-icons-round text-lg">add</span>
@@ -80,8 +80,8 @@ import { CustomMealType } from '../../models/meal.model';
       </div>
 
       <!-- Modal -->
-      <div *ngIf="showModal" class="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-black/60 backdrop-blur-sm" (click)="showModal = false">
-        <div class="glass-card p-5 sm:p-6 w-full sm:max-w-md animate-slide-up rounded-t-2xl sm:rounded-2xl" (click)="$event.stopPropagation()">
+      <div *ngIf="showModal" class="fixed inset-0 z-[60] flex items-end sm:items-center justify-center sm:p-4 bg-black/60 backdrop-blur-sm" (click)="showModal = false">
+        <div class="sheet w-full sm:max-w-md animate-slide-up max-h-[90vh] overflow-y-auto" (click)="$event.stopPropagation()">
           <h3 class="text-lg font-semibold text-white mb-4">{{ editing ? 'Editar' : 'Añadir' }} Tipo</h3>
           <div class="space-y-4">
             <div>
@@ -133,12 +133,10 @@ export class MealTypesComponent implements OnInit {
   formColor = '#3b82f6';
   formIcon = 'restaurant';
 
-  defaultTypes = [
-    { name: 'Proteína', color: '#ef4444', icon: 'restaurant' },
-    { name: 'Pescado', color: '#3b82f6', icon: 'set_meal' },
-    { name: 'Carbohidratos', color: '#f59e0b', icon: 'bakery_dining' },
-    { name: 'Verduras', color: '#22c55e', icon: 'eco' },
-  ];
+  defaultTypes = Object.values(MealType).map(t => {
+    const info = getTypeInfo(t);
+    return { name: info.label, color: info.color, icon: info.icon };
+  });
 
   colorOptions = [
     '#ef4444', '#f97316', '#f59e0b', '#eab308', '#84cc16',
@@ -153,7 +151,11 @@ export class MealTypesComponent implements OnInit {
     'brunch_dining', 'dinner_dining', 'fastfood', 'cake'
   ];
 
-  constructor(private supabase: SupabaseService, private confirmService: ConfirmModalService) {}
+  constructor(
+    private supabase: SupabaseService,
+    private confirmService: ConfirmModalService,
+    private toast: ToastService,
+  ) {}
 
   async ngOnInit() {
     await this.loadData();
@@ -164,7 +166,7 @@ export class MealTypesComponent implements OnInit {
     try {
       this.customTypes = await this.supabase.getCustomMealTypes();
     } catch (err) {
-      console.error('Error loading custom types:', err);
+      this.toast.error('No se pudieron cargar los tipos', err);
     } finally {
       this.loading = false;
     }
@@ -198,7 +200,10 @@ export class MealTypesComponent implements OnInit {
         const idx = this.customTypes.findIndex(t => t.id === this.editing!.id);
         if (idx >= 0) this.customTypes[idx] = updated;
       } else {
-        const name = this.formDisplayName.trim().toLowerCase().replace(/\s+/g, '_');
+        let name = slugify(this.formDisplayName) || 'tipo';
+        if (Object.values(MealType).includes(name as MealType) || this.customTypes.some(t => t.name === name)) {
+          name = name + '_' + Date.now().toString(36).slice(-4);
+        }
         const newType = await this.supabase.addCustomMealType({
           name,
           display_name: this.formDisplayName.trim(),
@@ -210,7 +215,7 @@ export class MealTypesComponent implements OnInit {
       }
       this.showModal = false;
     } catch (err) {
-      console.error('Error saving type:', err);
+      this.toast.error('No se pudo guardar el tipo', err);
     }
   }
 
@@ -220,7 +225,7 @@ export class MealTypesComponent implements OnInit {
       await this.supabase.updateCustomMealType(ct.id!, { is_active: ct.is_active });
     } catch (err) {
       ct.is_active = !ct.is_active;
-      console.error('Error toggling active:', err);
+      this.toast.error('No se pudo cambiar', err);
     }
   }
 
@@ -236,7 +241,7 @@ export class MealTypesComponent implements OnInit {
       await this.supabase.deleteCustomMealType(ct.id!);
       this.customTypes = this.customTypes.filter(t => t.id !== ct.id);
     } catch (err) {
-      console.error('Error deleting type:', err);
+      this.toast.error('No se pudo eliminar', err);
     }
   }
 }

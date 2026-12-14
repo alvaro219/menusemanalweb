@@ -1,96 +1,70 @@
 import { Component, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { SupabaseService } from '../../services/supabase.service';
 import { ConfirmModalService } from '../../components/confirm-modal/confirm-modal.service';
-import { MealTime } from '../../models/meal.model';
+import { ToastService } from '../../components/toast/toast.service';
+import { MealTime, DEFAULT_MEAL_TIMES, slugify } from '../../models/meal.model';
 
 @Component({
   selector: 'app-meal-times',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, RouterLink],
   template: `
-    <div class="space-y-4 sm:space-y-6 animate-fade-in pb-4">
-      <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-4">
-        <div>
-          <h1 class="text-xl sm:text-2xl font-bold text-white flex items-center gap-2">
-            <span class="material-icons-round text-sky-400">schedule</span>
-            Tiempos de Comida
-          </h1>
-          <p class="text-slate-400 text-sm mt-1">Configura cuándo comes</p>
+    <div class="space-y-4 animate-fade-in pb-4 max-w-2xl mx-auto">
+      <div class="flex items-center gap-2">
+        <a routerLink="/config" class="icon-btn -ml-2" aria-label="Volver"><span class="material-icons-round">arrow_back</span></a>
+        <div class="flex-1">
+          <h1 class="page-title">Momentos del día</h1>
+          <p class="text-slate-400 text-sm">Qué comidas planificas cada día</p>
         </div>
-        <button (click)="openAddModal()" class="btn-primary flex items-center gap-2 text-sm">
-          <span class="material-icons-round text-lg">add</span>
-          Añadir Tiempo
+        <button (click)="openAddModal()" class="btn-primary flex items-center gap-1.5 text-sm">
+          <span class="material-icons-round text-lg">add</span> Añadir
         </button>
       </div>
 
-      <div class="grid gap-3">
-        <div *ngFor="let mt of mealTimes; let i = index"
-             class="glass-card p-4 flex items-center gap-4 animate-slide-up !rounded-xl"
-             [style.animation-delay]="i * 50 + 'ms'"
-             draggable="true"
-             (dragstart)="onDragStart($event, i)"
-             (dragover)="onDragOver($event)"
-             (drop)="onDrop($event, i)">
-          
-          <div class="flex-shrink-0 cursor-grab text-slate-600 hover:text-slate-400">
-            <span class="material-icons-round">drag_indicator</span>
-          </div>
-
-          <div class="w-12 h-12 rounded-xl bg-sky-500/10 flex items-center justify-center text-2xl flex-shrink-0">
-            {{ mt.emoji }}
-          </div>
-
-          <div class="flex-1 min-w-0">
-            <p class="text-base font-medium text-slate-200">{{ mt.display_name }}</p>
-            <p class="text-xs text-slate-500">Orden: {{ mt.order_index + 1 }} · ID: {{ mt.name }}</p>
-          </div>
-
-          <div class="flex items-center gap-1 flex-shrink-0">
-            <button (click)="openEditModal(mt)" class="p-2 rounded-lg hover:bg-white/5 text-slate-500 hover:text-sky-400 transition-colors">
-              <span class="material-icons-round text-base">edit</span>
-            </button>
-            <button (click)="deleteMealTime(mt)" class="p-2 rounded-lg hover:bg-white/5 text-slate-500 hover:text-red-400 transition-colors">
-              <span class="material-icons-round text-base">delete_outline</span>
-            </button>
-          </div>
+      <div class="grid gap-2">
+        <div *ngFor="let mt of mealTimes; let i = index; let first = first; let last = last"
+             class="glass-card p-2 pl-3 flex items-center gap-3 !rounded-xl hover:!translate-y-0"
+             draggable="true" (dragstart)="dragIndex = i" (dragover)="$event.preventDefault()" (drop)="onDrop(i)">
+          <div class="w-11 h-11 rounded-xl bg-sky-500/10 flex items-center justify-center text-2xl flex-shrink-0">{{ mt.emoji }}</div>
+          <button (click)="openEditModal(mt)" class="flex-1 min-w-0 text-left">
+            <p class="text-sm font-medium text-slate-100">{{ mt.display_name }}</p>
+            <p class="text-xs text-slate-500">Toca para editar</p>
+          </button>
+          <button (click)="move(i, -1)" [disabled]="first" class="icon-btn !w-9" aria-label="Subir"><span class="material-icons-round">arrow_upward</span></button>
+          <button (click)="move(i, 1)" [disabled]="last" class="icon-btn !w-9" aria-label="Bajar"><span class="material-icons-round">arrow_downward</span></button>
+          <button (click)="deleteMealTime(mt)" class="icon-btn !w-9 hover:!text-red-400" aria-label="Eliminar"><span class="material-icons-round">delete_outline</span></button>
         </div>
 
-        <p *ngIf="mealTimes.length === 0 && !loading" class="text-center text-slate-500 py-12">
-          No hay tiempos de comida configurados
-        </p>
+        <div *ngIf="mealTimes.length === 0 && !loading" class="glass-card !rounded-xl p-5 text-center hover:!translate-y-0">
+          <p class="text-slate-300">Ahora mismo se usan los predeterminados: 🍽️ Comida y 🌙 Cena.</p>
+          <button (click)="createDefaults()" class="btn-secondary mt-3 text-sm">Personalizarlos</button>
+        </div>
       </div>
 
-      <!-- Add/Edit Modal -->
-      <div *ngIf="showModal" class="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-black/60 backdrop-blur-sm" (click)="showModal = false">
-        <div class="glass-card p-5 sm:p-6 w-full sm:max-w-md animate-slide-up rounded-t-2xl sm:rounded-2xl" (click)="$event.stopPropagation()">
-          <h3 class="text-lg font-semibold text-white mb-4">{{ editing ? 'Editar' : 'Añadir' }} Tiempo de Comida</h3>
+      <!-- Sheet -->
+      <div *ngIf="showModal" class="fixed inset-0 z-[60] flex items-end sm:items-center justify-center sm:p-4 bg-black/60 backdrop-blur-sm" (click)="showModal = false">
+        <div class="sheet w-full sm:max-w-md animate-slide-up" (click)="$event.stopPropagation()">
+          <h3 class="text-lg font-semibold text-white mb-4">{{ editing ? 'Editar' : 'Nuevo' }} momento del día</h3>
           <div class="space-y-4">
             <div>
               <label class="block text-sm font-medium text-slate-300 mb-1.5">Nombre</label>
               <input [(ngModel)]="formDisplayName" class="input-field" placeholder="Ej: Desayuno">
             </div>
             <div>
-              <label class="block text-sm font-medium text-slate-300 mb-1.5">Identificador</label>
-              <input [(ngModel)]="formName" class="input-field" placeholder="Ej: desayuno" [disabled]="!!editing">
-            </div>
-            <div>
               <label class="block text-sm font-medium text-slate-300 mb-1.5">Emoji</label>
               <div class="flex flex-wrap gap-2">
                 <button *ngFor="let e of emojiOptions" (click)="formEmoji = e"
-                        [class]="formEmoji === e ? 'ring-2 ring-sky-400 bg-sky-500/20' : 'bg-slate-800/40 hover:bg-slate-700/40'"
-                        class="w-10 h-10 rounded-xl flex items-center justify-center text-xl transition-all">
-                  {{ e }}
-                </button>
+                        [ngClass]="formEmoji === e ? 'ring-2 ring-sky-400 bg-sky-500/20' : 'bg-slate-800/40 hover:bg-slate-700/40'"
+                        class="w-10 h-10 rounded-xl flex items-center justify-center text-xl transition-all">{{ e }}</button>
               </div>
             </div>
           </div>
-          <div class="flex gap-3 mt-6">
+          <div class="flex gap-2 mt-6">
             <button (click)="showModal = false" class="btn-secondary flex-1">Cancelar</button>
-            <button (click)="saveMealTime()" class="btn-primary flex-1" [disabled]="!formDisplayName.trim() || !formName.trim()">
-              {{ editing ? 'Guardar' : 'Añadir' }}
-            </button>
+            <button (click)="saveMealTime()" class="btn-primary flex-1" [disabled]="!formDisplayName.trim()">{{ editing ? 'Guardar' : 'Añadir' }}</button>
           </div>
         </div>
       </div>
@@ -106,27 +80,23 @@ export class MealTimesComponent implements OnInit {
   loading = true;
   showModal = false;
   editing: MealTime | null = null;
-
-  formName = '';
   formDisplayName = '';
   formEmoji = '🍽️';
+  dragIndex: number | null = null;
 
-  emojiOptions = ['🍽️', '🌙', '☀️', '🌅', '🍳', '🥗', '🍕', '☕', '🥐', '🍰', '🫖', '🥤'];
+  emojiOptions = ['🍽️', '🌙', '☀️', '🌅', '🍳', '🥗', '🍕', '☕', '🥐', '🍰', '🫖', '🥤', '🍎', '🥪'];
 
-  private dragIndex: number | null = null;
-
-  constructor(private supabase: SupabaseService, private confirmService: ConfirmModalService) {}
+  constructor(
+    private supabase: SupabaseService,
+    private confirmService: ConfirmModalService,
+    private toast: ToastService,
+  ) {}
 
   async ngOnInit() {
-    await this.loadData();
-  }
-
-  async loadData() {
-    this.loading = true;
     try {
       this.mealTimes = await this.supabase.getMealTimes();
     } catch (err) {
-      console.error('Error loading meal times:', err);
+      this.toast.error('No se pudieron cargar', err);
     } finally {
       this.loading = false;
     }
@@ -134,7 +104,6 @@ export class MealTimesComponent implements OnInit {
 
   openAddModal() {
     this.editing = null;
-    this.formName = '';
     this.formDisplayName = '';
     this.formEmoji = '🍽️';
     this.showModal = true;
@@ -142,41 +111,48 @@ export class MealTimesComponent implements OnInit {
 
   openEditModal(mt: MealTime) {
     this.editing = mt;
-    this.formName = mt.name;
     this.formDisplayName = mt.display_name;
     this.formEmoji = mt.emoji;
     this.showModal = true;
   }
 
+  async createDefaults() {
+    try {
+      for (const mt of DEFAULT_MEAL_TIMES) this.mealTimes.push(await this.supabase.addMealTime(mt));
+    } catch (err) {
+      this.toast.error('No se pudieron crear', err);
+    }
+  }
+
   async saveMealTime() {
-    if (!this.formName.trim() || !this.formDisplayName.trim()) return;
+    const displayName = this.formDisplayName.trim();
+    if (!displayName) return;
     try {
       if (this.editing?.id) {
-        const updated = await this.supabase.updateMealTime(this.editing.id, {
-          display_name: this.formDisplayName.trim(),
-          emoji: this.formEmoji
-        });
+        const updated = await this.supabase.updateMealTime(this.editing.id, { display_name: displayName, emoji: this.formEmoji });
         const idx = this.mealTimes.findIndex(t => t.id === this.editing!.id);
         if (idx >= 0) this.mealTimes[idx] = updated;
       } else {
-        const newTime = await this.supabase.addMealTime({
-          name: this.formName.trim().toLowerCase().replace(/\s+/g, '_'),
-          display_name: this.formDisplayName.trim(),
-          emoji: this.formEmoji,
-          order_index: this.mealTimes.length
+        // The internal name is what meals reference; generate a unique one from the display name.
+        let name = slugify(displayName) || 'momento';
+        let n = 2;
+        const base = name;
+        while (this.mealTimes.some(t => t.name === name)) name = `${base}_${n++}`;
+        const created = await this.supabase.addMealTime({
+          name, display_name: displayName, emoji: this.formEmoji, order_index: this.mealTimes.length,
         });
-        this.mealTimes.push(newTime);
+        this.mealTimes.push(created);
       }
       this.showModal = false;
     } catch (err) {
-      console.error('Error saving meal time:', err);
+      this.toast.error('No se pudo guardar', err);
     }
   }
 
   async deleteMealTime(mt: MealTime) {
     const ok = await this.confirmService.confirm({
-      title: 'Eliminar tiempo de comida',
-      message: `¿Eliminar "${mt.display_name}"?`,
+      title: 'Eliminar momento del día',
+      message: `¿Eliminar "${mt.display_name}"? Las comidas asociadas no se borran, pero dejarán de salir en el menú.`,
       confirmText: 'Eliminar',
       danger: true
     });
@@ -185,35 +161,31 @@ export class MealTimesComponent implements OnInit {
       await this.supabase.deleteMealTime(mt.id!);
       this.mealTimes = this.mealTimes.filter(t => t.id !== mt.id);
     } catch (err) {
-      console.error('Error deleting meal time:', err);
+      this.toast.error('No se pudo eliminar', err);
     }
   }
 
-  // Drag & Drop reorder
-  onDragStart(event: DragEvent, index: number) {
-    this.dragIndex = index;
-    if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+  async move(index: number, delta: number) {
+    await this.reorder(index, index + delta);
   }
 
-  onDragOver(event: DragEvent) {
-    event.preventDefault();
-    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
-  }
-
-  async onDrop(event: DragEvent, targetIndex: number) {
-    event.preventDefault();
-    if (this.dragIndex === null || this.dragIndex === targetIndex) return;
-    const item = this.mealTimes.splice(this.dragIndex, 1)[0];
-    this.mealTimes.splice(targetIndex, 0, item);
+  async onDrop(target: number) {
+    if (this.dragIndex !== null) await this.reorder(this.dragIndex, target);
     this.dragIndex = null;
+  }
 
-    for (let i = 0; i < this.mealTimes.length; i++) {
-      this.mealTimes[i].order_index = i;
-      try {
-        await this.supabase.updateMealTime(this.mealTimes[i].id!, { order_index: i });
-      } catch (err) {
-        console.error('Error reordering:', err);
-      }
+  private async reorder(from: number, to: number) {
+    if (from === to || to < 0 || to >= this.mealTimes.length) return;
+    const [item] = this.mealTimes.splice(from, 1);
+    this.mealTimes.splice(to, 0, item);
+    try {
+      await Promise.all(this.mealTimes.map((mt, i) => {
+        if (mt.order_index === i) return null;
+        mt.order_index = i;
+        return this.supabase.updateMealTime(mt.id!, { order_index: i });
+      }));
+    } catch (err) {
+      this.toast.error('No se pudo guardar el orden', err);
     }
   }
 }

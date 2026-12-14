@@ -17,19 +17,29 @@ export const DEFAULT_THEME: ThemeColors = {
   bgEnd: '#0f172a',
 };
 
+const STORAGE_KEY = 'theme_colors';
+
 @Injectable({
   providedIn: 'root'
 })
 export class ThemeService {
   private currentTheme: ThemeColors = { ...DEFAULT_THEME };
 
-  constructor(private supabase: SupabaseService) {}
+  constructor(private supabase: SupabaseService) {
+    // Apply the cached theme right away to avoid a flash of the default colors.
+    try {
+      const cached = localStorage.getItem(STORAGE_KEY);
+      if (cached) this.currentTheme = { ...DEFAULT_THEME, ...JSON.parse(cached) };
+    } catch { /* ignore */ }
+    this.applyTheme();
+  }
 
   async loadTheme() {
     try {
       const profile = await this.supabase.getProfile();
-      if (profile && (profile as any).theme_colors) {
-        this.currentTheme = { ...DEFAULT_THEME, ...(profile as any).theme_colors };
+      if (profile?.theme_colors) {
+        this.currentTheme = { ...DEFAULT_THEME, ...profile.theme_colors };
+        this.cache();
       }
     } catch { /* use defaults */ }
     this.applyTheme();
@@ -39,14 +49,21 @@ export class ThemeService {
     return { ...this.currentTheme };
   }
 
+  /** Applies colors without saving them (live preview while picking). */
+  preview(theme: ThemeColors) {
+    this.currentTheme = { ...theme };
+    this.applyTheme();
+  }
+
   async saveTheme(theme: ThemeColors) {
     this.currentTheme = { ...theme };
     this.applyTheme();
-    try {
-      await this.supabase.updateProfile({ theme_colors: theme } as any);
-    } catch (err) {
-      console.error('Error saving theme:', err);
-    }
+    this.cache();
+    await this.supabase.updateProfile({ theme_colors: theme });
+  }
+
+  private cache() {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(this.currentTheme)); } catch { /* ignore */ }
   }
 
   applyTheme() {
@@ -68,10 +85,6 @@ export class ThemeService {
 
     root.style.setProperty('--theme-primary-rgb', hexToRgb(t.primary));
     root.style.setProperty('--theme-accent-rgb', hexToRgb(t.accent));
-  }
-
-  resetTheme() {
-    this.currentTheme = { ...DEFAULT_THEME };
-    this.applyTheme();
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t.bgStart);
   }
 }

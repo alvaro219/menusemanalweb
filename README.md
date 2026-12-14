@@ -53,39 +53,56 @@ El proyecto incluye un workflow de GitHub Actions (`.github/workflows/deploy.yml
 
 ## Funcionalidades
 
-- **Menú Semanal**: Genera menús aleatorios Lunes-Viernes con aleatorizar/seleccionar/favoritos por comida
-- **Drag & Drop**: Arrastra comidas entre días
-- **Vista Semanal**: Tabla compacta con todos los platos
-- **Biblioteca de Comidas**: CRUD completo con filtros por tipo y favoritos
-- **Tiempos de Comida**: Personaliza cuándo comes (Comida, Cena, Desayuno, etc.)
-- **Tipos de Comida**: Tipos predefinidos + personalizados con color e icono
-- **Amigos**: Envía/acepta solicitudes de amistad
-- **Compartir Menú**: Comparte tu menú con amigos o cópialo como texto
-- **Configuración**: Distribución de tipos y perfil de usuario
+- **Menú de la semana**: genera un menú al azar (lunes a viernes, con fin de semana opcional) respetando la variedad de tipos configurada. Los favoritos salen más a menudo.
+  - Toca una comida para elegir otra, buscarla o escribir algo libre (`Sobras`, `Cena fuera`…).
+  - 🔀 otra al azar · ⇅ intercambiar con otro día (dos toques, funciona en móvil; en PC también se puede arrastrar) · ❤️ favorito.
+  - Vista resumen en tabla, y el día de hoy resaltado.
+- **Lista de la compra**:
+  - Añade cualquier cosa, sea comida o no (patatas de bolsa, leche, especias, detergente…). Acepta varias a la vez separadas por comas y cantidades (`2 kg patatas`, `cerveza x6`).
+  - Se ordena sola por secciones del súper (fruta y verdura, lácteos, despensa, especias, limpieza…). La sección se puede cambiar a mano.
+  - **Básicos**: lo que compras siempre, a un toque.
+  - **Ingredientes del menú**: añade lo que necesitan las comidas de la semana (se puede pulsar de nuevo sin duplicar).
+  - Marca lo que ya está en el carrito y compártela por WhatsApp, copiándola o enviándola a un amigo de la app.
+- **Comidas**: biblioteca con ingredientes, momento del día (o *Cualquiera*), tipo, favoritas y opción de ocultarlas del generador.
+- **Amigos**: búsqueda por usuario, solicitudes y bandeja de lo recibido (menús, comidas y listas de la compra, que se pueden importar).
+- **Ajustes**: perfil, momentos del día, tipos de comida, variedad al generar y colores.
+
+## Migración de base de datos (lista de la compra)
+
+Ejecuta una vez `supabase/migrations/20261214_shopping_list.sql` en **Supabase → SQL Editor**. Añade:
+
+- la columna `meals.ingredients`
+- la tabla `shopping_lists` (una por usuario, con RLS)
+
+Hasta que se ejecute, la app sigue funcionando: la lista se guarda solo en el navegador y los ingredientes no se guardan (se muestra un aviso).
 
 ## PHP API (Opcional)
 
-La carpeta `php-api/` contiene un backend PHP que actúa como intermediario con Supabase. Es opcional ya que el frontend usa directamente el cliente JS de Supabase.
+La carpeta `php-api/` contiene un backend PHP que actúa como intermediario con Supabase. **El frontend no la usa**: habla directamente con Supabase. No cubre la lista de la compra.
 
 ## Estructura del Proyecto
 
 ```
 src/app/
-├── models/meal.model.ts           # Modelos e interfaces
-├── services/supabase.service.ts   # Servicio Supabase
-├── guards/auth.guard.ts           # Guard de autenticación
-├── components/layout/             # Layout principal con nav
-├── pages/
-│   ├── login/                     # Login
-│   ├── register/                  # Registro
-│   ├── menu/                      # Menú semanal
-│   ├── meals/                     # Biblioteca de comidas
-│   ├── meal-times/                # Tiempos de comida
-│   ├── meal-types/                # Tipos de comida
-│   ├── friends/                   # Amigos y menús compartidos
-│   └── config/                    # Configuración
-php-api/                           # Backend PHP (opcional)
-supabase-schema.sql                # Schema de base de datos
+├── models/
+│   ├── meal.model.ts              # Modelos, tipos de comida y helpers
+│   └── shopping.model.ts          # Lista de la compra: secciones, categoría automática, parseo
+├── services/
+│   ├── supabase.service.ts        # Acceso a datos (Supabase)
+│   ├── theme.service.ts           # Colores del tema
+│   └── auth-errors.ts             # Mensajes de error de login en español
+├── guards/auth.guard.ts
+├── components/
+│   ├── layout/                    # Cabecera + navegación (abajo en móvil, arriba en PC)
+│   ├── share-sheet/               # Compartir (WhatsApp, copiar, amigos)
+│   ├── confirm-modal/             # Diálogo de confirmación
+│   └── toast/                     # Avisos breves
+└── pages/
+    ├── menu/  meals/  shopping/  friends/  config/
+    ├── meal-times/  meal-types/   # Se abren desde Ajustes
+    └── login/  register/
+supabase/migrations/               # Cambios de esquema SQL
+php-api/                           # Backend PHP (opcional, no usado)
 ```
 
 This project was generated with [Angular CLI](https://github.com/angular/angular-cli) version 17.3.17.

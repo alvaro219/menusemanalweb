@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { SupabaseService } from '../../services/supabase.service';
+import { authErrorMessage } from '../../services/auth-errors';
 
 @Component({
   selector: 'app-register',
@@ -10,7 +11,7 @@ import { SupabaseService } from '../../services/supabase.service';
   imports: [CommonModule, FormsModule, RouterLink],
   template: `
     <div class="min-h-screen flex items-center justify-center p-4">
-      <div class="glass-card p-8 w-full max-w-md animate-fade-in">
+      <div class="glass-card p-6 sm:p-8 w-full max-w-md animate-fade-in">
         <div class="text-center mb-8">
           <div class="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-gradient-to-br from-sky-500 to-violet-500 mb-4">
             <span class="material-icons-round text-3xl text-white">person_add</span>
@@ -33,11 +34,11 @@ import { SupabaseService } from '../../services/supabase.service';
           </div>
           <div>
             <label class="block text-sm font-medium text-slate-300 mb-1.5">Email</label>
-            <input type="email" [(ngModel)]="email" name="email" class="input-field" placeholder="tu@email.com" required>
+            <input type="email" [(ngModel)]="email" name="email" class="input-field" placeholder="tu@email.com" autocomplete="email" inputmode="email" required>
           </div>
           <div>
             <label class="block text-sm font-medium text-slate-300 mb-1.5">Contraseña</label>
-            <input type="password" [(ngModel)]="password" name="password" class="input-field" placeholder="Mínimo 6 caracteres" required minlength="6">
+            <input type="password" [(ngModel)]="password" name="password" class="input-field" placeholder="Mínimo 6 caracteres" autocomplete="new-password" required minlength="6">
           </div>
           <button type="submit" [disabled]="loading" class="btn-primary w-full py-3 text-center flex items-center justify-center gap-2">
             <span *ngIf="loading" class="material-icons-round animate-spin text-lg">refresh</span>
@@ -68,10 +69,16 @@ export class RegisterComponent {
     this.errorMsg = '';
     this.successMsg = '';
     try {
-      await this.supabase.signUp(this.email, this.password, this.displayName);
-      this.successMsg = 'Cuenta creada. Revisa tu email para confirmar.';
+      if (this.password.length < 6) throw new Error('La contraseña debe tener al menos 6 caracteres');
+      const { session } = await this.supabase.signUp(this.email.trim(), this.password, this.displayName.trim());
+      if (session) {
+        // Email confirmation disabled: the user is already logged in.
+        this.router.navigate(['/menu']);
+        return;
+      }
+      this.successMsg = 'Cuenta creada. Revisa tu email para confirmarla y después inicia sesión.';
     } catch (err: any) {
-      this.errorMsg = err.message || 'Error al crear cuenta';
+      this.errorMsg = authErrorMessage(err, 'Error al crear la cuenta');
     } finally {
       this.loading = false;
     }

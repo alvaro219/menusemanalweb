@@ -1,265 +1,237 @@
 import { Component, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { SupabaseService } from '../../services/supabase.service';
+import { ToastService } from '../../components/toast/toast.service';
+import { ConfirmModalService } from '../../components/confirm-modal/confirm-modal.service';
+import { ShareSheetComponent } from '../../components/share-sheet/share-sheet.component';
 import {
-  Meal, MealType, MealTime, DayMenu, DayMealEntry, WeeklyMenu,
-  MenuConfig, MealTimeDistribution, TypeDistribution, CustomMealType,
-  DAYS_OF_WEEK, DEFAULT_MEAL_TIMES, MEAL_TYPE_COLORS, MEAL_TYPE_ICONS, MEAL_TYPE_LABELS
+  Meal, MealTime, DayMenu, DayMealEntry, WeeklyMenu, MenuConfig, CustomMealType,
+  WEEKDAYS, WEEKEND, ALL_DAYS, ANY_MEAL_TIME, DEFAULT_MEAL_TIMES, getTypeInfo, allTypeKeys, TypeInfo
 } from '../../models/meal.model';
+
+const EMPTY_LABEL = 'Sin asignar';
 
 @Component({
   selector: 'app-menu',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, RouterLink, ShareSheetComponent],
   template: `
     <div class="space-y-4 sm:space-y-6 animate-fade-in pb-4">
       <!-- Header -->
-      <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-4">
+      <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
         <div>
-          <h1 class="text-xl sm:text-2xl font-bold text-white flex items-center gap-2">
+          <h1 class="page-title">
             <span class="material-icons-round text-sky-400">calendar_month</span>
-            Menú Semanal
+            Menú de la semana
           </h1>
-          <p class="text-slate-400 text-sm mt-1">Planifica tus comidas de la semana</p>
+          <p class="text-slate-400 text-sm mt-1">Toca una comida para cambiarla</p>
         </div>
-        <div class="flex flex-wrap gap-2 w-full sm:w-auto">
-          <button (click)="generateMenu()" class="btn-primary flex items-center gap-1.5 sm:gap-2 text-sm">
-            <span class="material-icons-round text-base sm:text-lg">auto_awesome</span>
-            Generar Menú
+        <div class="grid grid-cols-3 sm:flex gap-2 w-full sm:w-auto">
+          <button (click)="generateMenu()" [disabled]="meals.length === 0" class="btn-primary flex items-center justify-center gap-1.5 text-sm">
+            <span class="material-icons-round text-lg">auto_awesome</span>
+            Generar
           </button>
-          <button (click)="showWeeklyView = !showWeeklyView" class="btn-secondary flex items-center gap-1.5 sm:gap-2 text-sm">
-            <span class="material-icons-round text-base sm:text-lg">{{ showWeeklyView ? 'view_agenda' : 'table_chart' }}</span>
-            {{ showWeeklyView ? 'Vista Tarjetas' : 'Vista Semanal' }}
-          </button>
-          <button (click)="shareMenu()" class="btn-secondary flex items-center gap-1.5 sm:gap-2 text-sm">
-            <span class="material-icons-round text-base sm:text-lg">share</span>
+          <a routerLink="/shopping" [queryParams]="{ fromMenu: 1 }" class="btn-secondary flex items-center justify-center gap-1.5 text-sm">
+            <span class="material-icons-round text-lg">shopping_cart</span>
+            Compra
+          </a>
+          <button (click)="showShare = true" [disabled]="!weeklyMenu" class="btn-secondary flex items-center justify-center gap-1.5 text-sm">
+            <span class="material-icons-round text-lg">share</span>
             Compartir
           </button>
         </div>
       </div>
 
-      <!-- Weekly Table View - Desktop -->
-      <div *ngIf="showWeeklyView" class="glass-card p-3 sm:p-4 animate-slide-up">
-        <!-- Desktop table -->
+      <!-- Toolbar -->
+      <div *ngIf="weeklyMenu" class="flex items-center justify-between gap-2">
+        <button (click)="toggleWeekend()" class="chip" [ngClass]="{ 'chip-active': hasWeekend }">
+          <span class="material-icons-round text-sm">{{ hasWeekend ? 'check' : 'add' }}</span>
+          Fin de semana
+        </button>
+        <div class="flex gap-1 p-1 rounded-xl bg-slate-800/40">
+          <button (click)="view = 'cards'" class="px-2.5 py-1 rounded-lg text-xs flex items-center gap-1"
+                  [ngClass]="view === 'cards' ? 'bg-sky-500/20 text-sky-300' : 'text-slate-400'">
+            <span class="material-icons-round text-base">view_agenda</span><span class="hidden sm:inline">Tarjetas</span>
+          </button>
+          <button (click)="view = 'table'" class="px-2.5 py-1 rounded-lg text-xs flex items-center gap-1"
+                  [ngClass]="view === 'table' ? 'bg-sky-500/20 text-sky-300' : 'text-slate-400'">
+            <span class="material-icons-round text-base">table_chart</span><span class="hidden sm:inline">Resumen</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- No meals yet -->
+      <div *ngIf="!loading && meals.length === 0" class="glass-card !rounded-xl p-6 text-center hover:!translate-y-0">
+        <span class="material-icons-round text-5xl text-slate-600">menu_book</span>
+        <p class="text-slate-200 font-medium mt-2">Primero añade algunas comidas</p>
+        <p class="text-slate-500 text-sm mt-1 mb-4">El menú se genera a partir de tu biblioteca de comidas.</p>
+        <a routerLink="/meals" class="btn-primary inline-flex items-center gap-2">
+          <span class="material-icons-round text-lg">add</span> Añadir comidas
+        </a>
+      </div>
+
+      <!-- Swap banner -->
+      <div *ngIf="swapSource" class="sticky top-[3.75rem] sm:top-[4.5rem] z-30 flex items-center gap-2 px-3 py-2.5 rounded-xl bg-violet-600/90 text-white text-sm shadow-lg animate-slide-up">
+        <span class="material-icons-round">swap_vert</span>
+        <span class="flex-1">Toca otra comida de <b>{{ getMealTimeLabel(swapSourceEntry?.meal_time) }}</b> para intercambiarlas</span>
+        <button (click)="swapSource = null" class="px-2 py-1 rounded-lg bg-white/15 text-xs font-medium">Cancelar</button>
+      </div>
+
+      <!-- Summary (table) view -->
+      <div *ngIf="view === 'table' && weeklyMenu" class="glass-card p-3 sm:p-4 animate-slide-up hover:!translate-y-0">
         <div class="hidden sm:block overflow-x-auto">
-          <table class="w-full min-w-[600px]">
+          <table class="w-full">
             <thead>
               <tr class="border-b border-sky-500/10">
                 <th class="text-left py-3 px-2 text-sm font-semibold text-slate-300">Día</th>
-                <th *ngFor="let mt of mealTimes" class="text-left py-3 px-2 text-sm font-semibold text-slate-300">
-                  {{ mt.emoji }} {{ mt.display_name }}
-                </th>
+                <th *ngFor="let mt of mealTimes" class="text-left py-3 px-2 text-sm font-semibold text-slate-300">{{ mt.emoji }} {{ mt.display_name }}</th>
               </tr>
             </thead>
             <tbody>
-              <tr *ngFor="let day of weeklyMenu?.days" class="border-b border-sky-500/5 hover:bg-white/[0.02] transition-colors">
+              <tr *ngFor="let day of weeklyMenu.days" class="border-b border-sky-500/5" [ngClass]="{ 'bg-sky-500/5': day.day === today }">
                 <td class="py-3 px-2 font-medium text-sky-300 text-sm">{{ day.day }}</td>
                 <td *ngFor="let mt of mealTimes" class="py-3 px-2">
                   <ng-container *ngIf="getMealForTime(day, mt.name) as entry">
-                    <div class="flex items-center gap-2">
-                      <span class="material-icons-round text-xs" [style.color]="getMealTypeColor(entry.meal_type)">
-                        {{ getMealTypeIcon(entry.meal_type) }}
-                      </span>
-                      <span class="text-sm text-slate-300">{{ entry.meal_name }}</span>
-                      <span *ngIf="entry.is_favorite" class="material-icons-round text-xs text-pink-400">favorite</span>
-                    </div>
+                    <span class="inline-flex items-center gap-1.5 text-sm" [ngClass]="isEmpty(entry) ? 'text-slate-600 italic' : 'text-slate-300'">
+                      <span *ngIf="!isEmpty(entry)" class="w-2 h-2 rounded-full flex-shrink-0" [style.background]="type(entry.meal_type).color"></span>
+                      {{ entry.meal_name }}
+                    </span>
                   </ng-container>
-                  <span *ngIf="!getMealForTime(day, mt.name)" class="text-slate-600 text-xs italic">Sin asignar</span>
                 </td>
               </tr>
             </tbody>
           </table>
         </div>
-        <!-- Mobile list -->
-        <div class="sm:hidden space-y-3">
-          <div *ngFor="let day of weeklyMenu?.days" class="p-3 rounded-xl bg-slate-800/30">
-            <p class="text-sm font-semibold text-sky-300 mb-2">{{ day.day }}</p>
-            <div class="space-y-1.5">
-              <div *ngFor="let mt of mealTimes" class="flex items-start gap-2">
-                <ng-container *ngIf="getMealForTime(day, mt.name) as entry">
-                  <span class="material-icons-round text-xs mt-0.5" [style.color]="getMealTypeColor(entry.meal_type)">
-                    {{ getMealTypeIcon(entry.meal_type) }}
-                  </span>
-                  <div class="flex-1 min-w-0">
-                    <span class="text-sm text-slate-300 break-words">{{ entry.meal_name }}</span>
-                    <span *ngIf="entry.is_favorite" class="material-icons-round text-xs text-pink-400 ml-1">favorite</span>
-                    <p class="text-[10px] text-slate-500">{{ mt.emoji }} {{ mt.display_name }}</p>
-                  </div>
-                </ng-container>
-                <ng-container *ngIf="!getMealForTime(day, mt.name)">
-                  <span class="text-slate-600 text-xs italic">{{ mt.emoji }} Sin asignar</span>
-                </ng-container>
-              </div>
-            </div>
+        <div class="sm:hidden divide-y divide-white/5">
+          <div *ngFor="let day of weeklyMenu.days" class="py-2.5">
+            <p class="text-sm font-semibold mb-1" [ngClass]="day.day === today ? 'text-sky-300' : 'text-slate-300'">{{ day.day }}</p>
+            <p *ngFor="let entry of day.meals" class="text-sm flex gap-2" [ngClass]="isEmpty(entry) ? 'text-slate-600 italic' : 'text-slate-400'">
+              <span class="w-5 text-center">{{ getMealTimeEmoji(entry.meal_time) }}</span>{{ entry.meal_name }}
+            </p>
           </div>
         </div>
       </div>
 
-      <!-- Card View -->
-      <div *ngIf="!showWeeklyView" class="grid gap-3 sm:gap-4">
-        <div *ngFor="let day of weeklyMenu?.days; let di = index"
-             class="glass-card p-3 sm:p-5 animate-slide-up overflow-hidden" [style.animation-delay]="di * 50 + 'ms'">
-          <div class="flex items-center gap-2.5 sm:gap-3 mb-2 sm:mb-3">
-            <div class="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-br from-sky-500/20 to-violet-500/20 flex items-center justify-center flex-shrink-0">
-              <span class="text-sm sm:text-lg font-bold text-sky-300">{{ day.day.charAt(0) }}</span>
+      <!-- Card view -->
+      <div *ngIf="view === 'cards' && weeklyMenu" class="grid gap-3 sm:gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <div *ngFor="let day of weeklyMenu.days; let di = index"
+             class="glass-card p-3 sm:p-4 animate-slide-up overflow-hidden hover:!translate-y-0"
+             [ngClass]="{ '!border-sky-400/40': day.day === today }"
+             [style.animation-delay]="di * 40 + 'ms'">
+          <div class="flex items-center gap-2.5 mb-2">
+            <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-sky-500/20 to-violet-500/20 flex items-center justify-center flex-shrink-0">
+              <span class="text-sm font-bold text-sky-300">{{ day.day.charAt(0) }}</span>
             </div>
-            <h3 class="text-base sm:text-lg font-semibold text-white">{{ day.day }}</h3>
+            <h3 class="text-base font-semibold text-white">{{ day.day }}</h3>
+            <span *ngIf="day.day === today" class="text-[10px] uppercase tracking-wider font-semibold text-sky-300 bg-sky-500/15 px-1.5 py-0.5 rounded">Hoy</span>
           </div>
 
-          <p class="text-[10px] text-slate-500 mb-2 flex items-center gap-1 sm:hidden">
-            <span class="material-icons-round text-xs">touch_app</span>
-            Mantén pulsado para reordenar
-          </p>
-          <p class="text-[10px] sm:text-xs text-slate-500 mb-2 items-center gap-1 hidden sm:flex">
-            <span class="material-icons-round text-xs">swap_vert</span>
-            Arrastra para reordenar
-          </p>
-
-          <div class="grid gap-1.5 sm:gap-2">
+          <div class="grid gap-1.5">
             <div *ngFor="let entry of day.meals; let mi = index"
-                 class="group flex items-center gap-1.5 sm:gap-3 p-2 sm:p-3 rounded-xl bg-slate-800/40 hover:bg-slate-700/40 transition-all cursor-grab active:cursor-grabbing overflow-hidden"
-                 [ngClass]="{'ring-1 ring-sky-400/40': dragOverTarget?.day === di && dragOverTarget?.meal === mi}"
+                 class="group flex items-center gap-1 sm:gap-2 pl-2 pr-1 py-1 rounded-xl bg-slate-800/40 transition-all"
+                 [ngClass]="{
+                   'ring-2 ring-violet-400': isSwapSource(di, mi),
+                   'ring-1 ring-violet-400/50 bg-violet-500/10': swapSource && !isSwapSource(di, mi) && entry.meal_time === swapSourceEntry?.meal_time,
+                   'opacity-40': swapSource && entry.meal_time !== swapSourceEntry?.meal_time,
+                   'ring-1 ring-sky-400/40': dragOver?.day === di && dragOver?.meal === mi
+                 }"
                  draggable="true"
                  (dragstart)="onDragStart($event, di, mi)"
                  (dragover)="onDragOver($event, di, mi)"
-                 (dragleave)="onDragLeave()"
+                 (dragleave)="dragOver = null"
                  (drop)="onDrop($event, di, mi)"
-                 (dragend)="onDragLeave()">
+                 (dragend)="dragOver = null">
 
-              <!-- Drag Handle (hidden on mobile) -->
-              <div class="flex-shrink-0 text-slate-600 group-hover:text-slate-400 transition-colors hidden sm:block">
-                <span class="material-icons-round text-base">drag_indicator</span>
-              </div>
-
-              <!-- Type Icon -->
-              <div class="flex-shrink-0 w-7 h-7 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center"
-                   [style.background]="getMealTypeColor(entry.meal_type) + '20'">
-                <span class="material-icons-round text-xs sm:text-sm" [style.color]="getMealTypeColor(entry.meal_type)">
-                  {{ getMealTypeIcon(entry.meal_type) }}
-                </span>
-              </div>
-
-              <!-- Meal Info -->
-              <div class="flex-1 min-w-0">
-                <span class="block text-[13px] sm:text-sm text-slate-200 truncate">{{ entry.meal_name }}</span>
-                <span class="text-[10px] text-slate-500">{{ getMealTimeEmoji(entry.meal_time) }} {{ getMealTimeLabel(entry.meal_time) }}</span>
-              </div>
-
-              <!-- Actions -->
-              <div class="flex items-center gap-0 sm:gap-1 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity flex-shrink-0">
-                <button (click)="randomizeMeal(di, mi)" class="p-1 sm:p-1.5 rounded-lg hover:bg-white/5 text-slate-500 hover:text-sky-400 transition-colors" title="Aleatorizar">
-                  <span class="material-icons-round text-[16px] sm:text-base">shuffle</span>
-                </button>
-                <button (click)="openMealSelector(di, mi)" class="p-1 sm:p-1.5 rounded-lg hover:bg-white/5 text-slate-500 hover:text-violet-400 transition-colors" title="Seleccionar">
-                  <span class="material-icons-round text-[16px] sm:text-base">edit_note</span>
-                </button>
-                <button (click)="toggleFavorite(di, mi)" class="p-1 sm:p-1.5 rounded-lg hover:bg-white/5 transition-colors"
-                        [class]="entry.is_favorite ? 'text-pink-400' : 'text-slate-500 hover:text-pink-400'" title="Favorito">
-                  <span class="material-icons-round text-[16px] sm:text-base">{{ entry.is_favorite ? 'favorite' : 'favorite_border' }}</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Meal Selector Modal -->
-      <div *ngIf="showMealSelector" class="fixed inset-0 z-[60] flex items-end sm:items-center justify-center sm:p-4 bg-black/60 backdrop-blur-sm" (click)="showMealSelector = false">
-        <div class="glass-card p-5 sm:p-6 w-full sm:max-w-lg max-h-[85vh] sm:max-h-[80vh] flex flex-col animate-slide-up rounded-t-2xl sm:rounded-2xl" (click)="$event.stopPropagation()">
-          <div class="flex items-center justify-between mb-4">
-            <h3 class="text-lg font-semibold text-white">Seleccionar Comida</h3>
-            <button (click)="showMealSelector = false" class="p-1 rounded-lg hover:bg-white/5 text-slate-400">
-              <span class="material-icons-round">close</span>
-            </button>
-          </div>
-
-          <input [(ngModel)]="selectorSearch" placeholder="Buscar comida..." class="input-field mb-4">
-
-          <!-- Type Filter -->
-          <div class="flex flex-wrap gap-2 mb-4">
-            <button (click)="selectorTypeFilter = null"
-                    [class]="!selectorTypeFilter ? 'bg-sky-500/20 text-sky-300 border-sky-500/30' : 'bg-slate-800/40 text-slate-400 border-slate-700/50'"
-                    class="px-3 py-1 rounded-full text-xs font-medium border transition-all">
-              Todos
-            </button>
-            <button *ngFor="let type of mealTypes" (click)="selectorTypeFilter = type"
-                    [class]="selectorTypeFilter === type ? 'bg-sky-500/20 text-sky-300 border-sky-500/30' : 'bg-slate-800/40 text-slate-400 border-slate-700/50'"
-                    class="px-3 py-1 rounded-full text-xs font-medium border transition-all">
-              {{ getMealTypeLabel(type) }}
-            </button>
-          </div>
-
-          <div class="flex-1 overflow-y-auto space-y-1">
-            <button *ngFor="let meal of filteredSelectorMeals()"
-                    (click)="selectMeal(meal)"
-                    class="w-full flex items-center gap-3 p-3 rounded-xl hover:bg-white/5 transition-all text-left">
-              <span class="material-icons-round text-sm" [style.color]="getMealTypeColor(meal.type)">
-                {{ getMealTypeIcon(meal.type) }}
-              </span>
-              <span class="flex-1 text-sm text-slate-200">{{ meal.name }}</span>
-              <span *ngIf="meal.is_favorite" class="material-icons-round text-xs text-pink-400">favorite</span>
-            </button>
-            <p *ngIf="filteredSelectorMeals().length === 0" class="text-center text-slate-500 py-8 text-sm">No se encontraron comidas</p>
-          </div>
-        </div>
-      </div>
-
-      <!-- Share Modal -->
-      <div *ngIf="showShareModal" class="fixed inset-0 z-[60] flex items-end sm:items-center justify-center sm:p-4 bg-black/60 backdrop-blur-sm" (click)="showShareModal = false">
-        <div class="glass-card p-5 sm:p-6 w-full sm:max-w-md max-h-[85vh] flex flex-col animate-slide-up rounded-t-2xl sm:rounded-2xl" (click)="$event.stopPropagation()">
-          <div class="flex items-center justify-between mb-4 flex-shrink-0">
-            <h3 class="text-lg font-semibold text-white">Compartir Menú</h3>
-            <button (click)="showShareModal = false" class="p-1 rounded-lg hover:bg-white/5 text-slate-400">
-              <span class="material-icons-round">close</span>
-            </button>
-          </div>
-
-          <div class="mb-4 flex-shrink-0">
-            <button (click)="copyMenuText()" class="btn-secondary w-full flex items-center justify-center gap-2 mb-3">
-              <span class="material-icons-round text-lg">content_copy</span>
-              Copiar como texto
-            </button>
-            <p *ngIf="copied" class="text-center text-green-400 text-sm">¡Copiado!</p>
-          </div>
-
-          <div *ngIf="friends.length > 0" class="flex flex-col flex-1 min-h-0">
-            <p class="text-sm text-slate-400 mb-3 flex-shrink-0">Selecciona amigos:</p>
-            <div class="space-y-2 overflow-y-auto flex-1 pr-1">
-              <button *ngFor="let friend of friends" (click)="toggleFriendSelection(friend.id)"
-                      class="w-full flex items-center gap-3 p-3 rounded-xl transition-all text-left"
-                      [class]="selectedFriends[friend.id] ? 'bg-sky-500/15 border border-sky-500/30' : 'hover:bg-white/5 border border-transparent'">
-                <div class="w-8 h-8 rounded-full bg-gradient-to-br from-sky-500 to-violet-500 flex items-center justify-center text-white text-sm font-bold flex-shrink-0">
-                  {{ (friend.display_name || friend.email).charAt(0).toUpperCase() }}
+              <!-- Main tap area: open selector (or complete a swap) -->
+              <button (click)="onEntryTap(di, mi)" class="flex-1 flex items-center gap-2.5 py-1.5 text-left min-w-0">
+                <div class="flex-shrink-0 w-8 h-8 rounded-lg flex items-center justify-center"
+                     [style.background]="isEmpty(entry) ? 'rgba(100,116,139,0.15)' : type(entry.meal_type).color + '22'">
+                  <span class="material-icons-round text-sm" [style.color]="isEmpty(entry) ? '#64748b' : type(entry.meal_type).color">
+                    {{ isEmpty(entry) ? 'add' : entry.meal_id ? type(entry.meal_type).icon : 'edit_note' }}
+                  </span>
                 </div>
                 <div class="flex-1 min-w-0">
-                  <p class="text-sm text-slate-200">{{ friend.display_name || friend.email }}</p>
-                  <p class="text-xs text-slate-500 truncate">{{ friend.email }}</p>
+                  <span class="block text-sm truncate" [ngClass]="isEmpty(entry) ? 'text-slate-500 italic' : 'text-slate-100'">{{ entry.meal_name }}</span>
+                  <span class="text-[11px] text-slate-500">{{ getMealTimeEmoji(entry.meal_time) }} {{ getMealTimeLabel(entry.meal_time) }}</span>
                 </div>
-                <span *ngIf="selectedFriends[friend.id]" class="material-icons-round text-sky-400 text-lg flex-shrink-0">check_circle</span>
-                <span *ngIf="!selectedFriends[friend.id]" class="material-icons-round text-slate-600 text-lg flex-shrink-0">radio_button_unchecked</span>
               </button>
-            </div>
-            <div class="flex-shrink-0 pt-3 mt-2 border-t border-slate-700/50">
-              <button (click)="shareWithSelected()" [disabled]="selectedFriendsCount === 0 || sharing"
-                      class="btn-primary w-full flex items-center justify-center gap-2">
-                <span *ngIf="sharing" class="material-icons-round animate-spin text-lg">refresh</span>
-                <span *ngIf="!sharing" class="material-icons-round text-lg">send</span>
-                {{ sharing ? 'Enviando...' : 'Enviar a ' + selectedFriendsCount + ' amigo' + (selectedFriendsCount !== 1 ? 's' : '') }}
-              </button>
-              <p *ngIf="shareMsg" class="text-center text-green-400 text-sm mt-2">{{ shareMsg }}</p>
+
+              <!-- Actions -->
+              <div *ngIf="!swapSource" class="flex items-center flex-shrink-0">
+                <button (click)="randomizeMeal(di, mi)" class="icon-btn !w-9 !h-9 hover:!text-sky-400" title="Otra al azar" aria-label="Otra al azar">
+                  <span class="material-icons-round text-[20px]">shuffle</span>
+                </button>
+                <button (click)="startSwap(di, mi)" class="icon-btn !w-9 !h-9 hover:!text-violet-400" title="Intercambiar con otro día" aria-label="Intercambiar">
+                  <span class="material-icons-round text-[20px]">swap_vert</span>
+                </button>
+                <button *ngIf="entry.meal_id" (click)="toggleFavorite(di, mi)" class="icon-btn !w-9 !h-9"
+                        [ngClass]="entry.is_favorite ? '!text-pink-400' : 'hover:!text-pink-400'" title="Favorito" aria-label="Favorito">
+                  <span class="material-icons-round text-[20px]">{{ entry.is_favorite ? 'favorite' : 'favorite_border' }}</span>
+                </button>
+              </div>
             </div>
           </div>
-          <p *ngIf="friends.length === 0" class="text-sm text-slate-500 text-center py-4">No tienes amigos aún. Añade amigos desde la pestaña Amigos.</p>
         </div>
       </div>
 
-      <!-- Loading -->
-      <div *ngIf="loading" class="flex items-center justify-center py-20">
-        <div class="flex flex-col items-center gap-3">
-          <span class="material-icons-round text-4xl text-sky-400 animate-spin">refresh</span>
-          <span class="text-slate-400">Cargando menú...</span>
+      <!-- Meal selector -->
+      <div *ngIf="selector" class="fixed inset-0 z-[60] flex items-end sm:items-center justify-center sm:p-4 bg-black/60 backdrop-blur-sm" (click)="selector = null">
+        <div class="sheet w-full sm:max-w-lg h-[85vh] sm:h-auto sm:max-h-[80vh] flex flex-col animate-slide-up" (click)="$event.stopPropagation()">
+          <div class="flex items-center justify-between mb-3 flex-shrink-0">
+            <div>
+              <h3 class="text-lg font-semibold text-white">{{ selectorEntry?.meal_time ? getMealTimeEmoji(selectorEntry!.meal_time) + ' ' + getMealTimeLabel(selectorEntry!.meal_time) : '' }}</h3>
+              <p class="text-xs text-slate-400">{{ weeklyMenu?.days?.[selector.day]?.day }}</p>
+            </div>
+            <button (click)="selector = null" class="icon-btn" aria-label="Cerrar"><span class="material-icons-round">close</span></button>
+          </div>
+
+          <input [(ngModel)]="selectorSearch" placeholder="Buscar o escribir (ej: Sobras, Cena fuera)…" class="input-field mb-3 flex-shrink-0" autocomplete="off">
+
+          <div class="flex gap-1.5 mb-3 overflow-x-auto no-scrollbar flex-shrink-0">
+            <button (click)="selectorType = null" class="chip" [ngClass]="{ 'chip-active': !selectorType }">Todos</button>
+            <button *ngFor="let t of typeKeys" (click)="selectorType = t" class="chip" [ngClass]="{ 'chip-active': selectorType === t }">
+              <span class="w-2 h-2 rounded-full" [style.background]="type(t).color"></span>{{ type(t).label }}
+            </button>
+          </div>
+
+          <div class="flex-1 overflow-y-auto space-y-0.5 -mx-1 px-1">
+            <button *ngIf="selectorSearch.trim() && !exactMatch()" (click)="selectFreeText()"
+                    class="w-full flex items-center gap-3 p-3 rounded-xl bg-sky-500/10 hover:bg-sky-500/15 text-left">
+              <span class="material-icons-round text-sky-300">edit_note</span>
+              <span class="flex-1 text-sm text-slate-200">Usar «{{ selectorSearch.trim() }}»</span>
+              <span class="text-[11px] text-slate-500">sin guardar en la biblioteca</span>
+            </button>
+            <button *ngFor="let meal of filteredSelectorMeals()" (click)="selectMeal(meal)"
+                    class="w-full flex items-center gap-3 p-3 rounded-xl hover:bg-white/5 transition-all text-left"
+                    [ngClass]="{ 'bg-white/5': meal.id === selectorEntry?.meal_id }">
+              <span class="material-icons-round text-base" [style.color]="type(meal.type).color">{{ type(meal.type).icon }}</span>
+              <span class="flex-1 text-sm text-slate-200">{{ meal.name }}</span>
+              <span *ngIf="usedIds.has(meal.id!)" class="text-[10px] text-slate-500">ya en el menú</span>
+              <span *ngIf="meal.is_favorite" class="material-icons-round text-sm text-pink-400">favorite</span>
+            </button>
+            <p *ngIf="filteredSelectorMeals().length === 0 && !selectorSearch.trim()" class="text-center text-slate-500 py-8 text-sm">
+              No hay comidas para este momento del día.
+            </p>
+          </div>
+
+          <button *ngIf="selectorEntry && !isEmpty(selectorEntry)" (click)="clearEntry()" class="btn-secondary mt-3 flex items-center justify-center gap-2 flex-shrink-0">
+            <span class="material-icons-round text-lg">backspace</span> Dejar vacío
+          </button>
         </div>
+      </div>
+
+      <app-share-sheet *ngIf="showShare && weeklyMenu"
+                       title="Compartir menú"
+                       [text]="getMenuText()"
+                       [payload]="{ type: 'menu', days: weeklyMenu.days }"
+                       successMessage="¡Menú enviado!"
+                       (closed)="showShare = false">
+      </app-share-sheet>
+
+      <div *ngIf="loading" class="flex items-center justify-center py-20">
+        <span class="material-icons-round text-4xl text-sky-400 animate-spin">refresh</span>
       </div>
     </div>
   `
@@ -268,279 +240,345 @@ export class MenuComponent implements OnInit {
   weeklyMenu: WeeklyMenu | null = null;
   meals: Meal[] = [];
   mealTimes: MealTime[] = [];
-  friends: any[] = [];
   customTypes: CustomMealType[] = [];
+  typeKeys: string[] = [];
   menuConfig: MenuConfig | null = null;
-  mealTypes = Object.values(MealType);
   loading = true;
-  showWeeklyView = false;
-  showMealSelector = false;
-  showShareModal = false;
+  view: 'cards' | 'table' = 'cards';
+  showShare = false;
+  today = ALL_DAYS[(new Date().getDay() + 6) % 7];
+
+  selector: { day: number; meal: number } | null = null;
   selectorSearch = '';
-  selectorTypeFilter: MealType | null = null;
-  selectedDayIndex = 0;
-  selectedMealIndex = 0;
-  copied = false;
-  selectedFriends: Record<string, boolean> = {};
-  sharing = false;
-  shareMsg = '';
+  selectorType: string | null = null;
+  usedIds = new Set<string>();
 
-  private dragData: { dayIndex: number; mealIndex: number } | null = null;
-  dragOverTarget: { day: number; meal: number } | null = null;
+  swapSource: { day: number; meal: number } | null = null;
+  private dragData: { day: number; meal: number } | null = null;
+  dragOver: { day: number; meal: number } | null = null;
 
-  constructor(private supabase: SupabaseService) {}
+  constructor(
+    private supabase: SupabaseService,
+    private toast: ToastService,
+    private confirm: ConfirmModalService,
+  ) {}
 
   async ngOnInit() {
-    await this.loadData();
-  }
-
-  async loadData() {
     this.loading = true;
     try {
-      const [meals, mealTimes, menu, friends, config, customTypes] = await Promise.all([
+      const [meals, mealTimes, menu, config, customTypes] = await Promise.all([
         this.supabase.getMeals(),
         this.supabase.getMealTimes(),
         this.supabase.getWeeklyMenu(),
-        this.supabase.getFriends(),
         this.supabase.getMenuConfig(),
-        this.supabase.getCustomMealTypes()
+        this.supabase.getCustomMealTypes(),
       ]);
       this.meals = meals.filter(m => !m.is_hidden);
-      this.mealTimes = mealTimes.length > 0 ? mealTimes : DEFAULT_MEAL_TIMES as any;
-      this.friends = friends;
+      this.mealTimes = mealTimes.length > 0 ? mealTimes : DEFAULT_MEAL_TIMES;
       this.menuConfig = config;
-      this.customTypes = customTypes.filter(ct => ct.is_active);
+      this.customTypes = customTypes;
+      this.typeKeys = allTypeKeys(customTypes);
       this.weeklyMenu = menu;
-      if (!this.weeklyMenu || !this.weeklyMenu.days || this.weeklyMenu.days.length === 0) {
-        this.generateMenu();
+      if (this.weeklyMenu?.days?.length) {
+        this.alignWithMealTimes();
+      } else if (this.meals.length > 0) {
+        await this.buildMenu(WEEKDAYS);
       }
     } catch (err) {
-      console.error('Error loading menu data:', err);
+      this.toast.error('No se pudo cargar el menú', err);
     } finally {
       this.loading = false;
     }
   }
 
-  /** Pick a meal type based on weighted distribution for a given meal_time */
+  // ───────── Helpers ─────────
+  type(key: string): TypeInfo {
+    return getTypeInfo(key, this.customTypes);
+  }
+
+  isEmpty(entry: DayMealEntry): boolean {
+    return !entry.meal_id && (!entry.meal_name || entry.meal_name === EMPTY_LABEL);
+  }
+
+  get hasWeekend(): boolean {
+    return !!this.weeklyMenu?.days.some(d => WEEKEND.includes(d.day));
+  }
+
+  get selectorEntry(): DayMealEntry | null {
+    if (!this.selector || !this.weeklyMenu) return null;
+    return this.weeklyMenu.days[this.selector.day]?.meals[this.selector.meal] ?? null;
+  }
+
+  get swapSourceEntry(): DayMealEntry | null {
+    if (!this.swapSource || !this.weeklyMenu) return null;
+    return this.weeklyMenu.days[this.swapSource.day]?.meals[this.swapSource.meal] ?? null;
+  }
+
+  private fitsTime(meal: Meal, mealTime: string): boolean {
+    return meal.meal_time === mealTime || meal.meal_time === ANY_MEAL_TIME;
+  }
+
+  private collectUsedIds(except?: DayMealEntry): Set<string> {
+    const ids = new Set<string>();
+    for (const d of this.weeklyMenu?.days || []) {
+      for (const e of d.meals) if (e !== except && e.meal_id) ids.add(e.meal_id);
+    }
+    return ids;
+  }
+
+  /** Make sure every day has one entry per current meal time (meal times may have changed since the menu was made). */
+  private alignWithMealTimes() {
+    if (!this.weeklyMenu) return;
+    for (const day of this.weeklyMenu.days) {
+      day.meals = this.mealTimes.map(mt =>
+        day.meals.find(e => e.meal_time === mt.name) || this.emptyEntry(mt.name));
+    }
+  }
+
+  private emptyEntry(mealTime: string): DayMealEntry {
+    return { meal_time: mealTime, meal_name: EMPTY_LABEL, meal_type: '', is_favorite: false };
+  }
+
+  private entryFromMeal(mealTime: string, meal: Meal | null): DayMealEntry {
+    if (!meal) return this.emptyEntry(mealTime);
+    return { meal_time: mealTime, meal_id: meal.id, meal_name: meal.name, meal_type: meal.type, is_favorite: meal.is_favorite };
+  }
+
+  // ───────── Generation ─────────
   private pickTypeByDistribution(mealTimeName: string): string | null {
     const dist = this.menuConfig?.per_meal_time_distribution?.find(d => d.meal_time === mealTimeName);
-    if (!dist || dist.types.length === 0) return null;
-    const total = dist.types.reduce((s, t) => s + t.percentage, 0);
+    const types = dist?.types.filter(t => t.percentage > 0) || [];
+    const total = types.reduce((s, t) => s + t.percentage, 0);
     if (total <= 0) return null;
     let r = Math.random() * total;
-    for (const t of dist.types) {
+    for (const t of types) {
       r -= t.percentage;
       if (r <= 0) return t.meal_type;
     }
-    return dist.types[dist.types.length - 1].meal_type;
+    return types[types.length - 1].meal_type;
   }
 
-  /** Pick a random meal for a meal_time, respecting type distribution and avoiding used IDs.
-   *  Favorites are prioritized: if there are favorite meals matching the criteria, pick from those first. */
-  private pickMeal(mealTimeName: string, usedIds: Set<string>): Meal | null {
-    const available = this.meals.filter(m => m.meal_time === mealTimeName && !usedIds.has(m.id || ''));
+  /** Weighted random choice: favorites are 3× more likely, but not guaranteed. */
+  private weightedPick(list: Meal[]): Meal {
+    const weights = list.map(m => (m.is_favorite ? 3 : 1));
+    let r = Math.random() * weights.reduce((a, b) => a + b, 0);
+    for (let i = 0; i < list.length; i++) {
+      r -= weights[i];
+      if (r <= 0) return list[i];
+    }
+    return list[list.length - 1];
+  }
+
+  private pickMeal(mealTimeName: string, usedIds: Set<string>, avoidId?: string): Meal | null {
+    let available = this.meals.filter(m => this.fitsTime(m, mealTimeName) && !usedIds.has(m.id || ''));
+    // When the library is small, allow repeats rather than leaving slots empty.
+    if (available.length === 0) available = this.meals.filter(m => this.fitsTime(m, mealTimeName));
+    if (available.length > 1 && avoidId) available = available.filter(m => m.id !== avoidId);
     if (available.length === 0) return null;
 
     const desiredType = this.pickTypeByDistribution(mealTimeName);
     if (desiredType) {
-      const typed = available.filter(m => m.type === desiredType || (m as any).custom_type_id === desiredType);
-      if (typed.length > 0) {
-        const favs = typed.filter(m => m.is_favorite);
-        if (favs.length > 0) return favs[Math.floor(Math.random() * favs.length)];
-        return typed[Math.floor(Math.random() * typed.length)];
-      }
+      const typed = available.filter(m => m.type === desiredType);
+      if (typed.length > 0) return this.weightedPick(typed);
     }
-    // Fallback: pick any available meal, favs first
-    const favs = available.filter(m => m.is_favorite);
-    if (favs.length > 0) return favs[Math.floor(Math.random() * favs.length)];
-    return available[Math.floor(Math.random() * available.length)];
+    return this.weightedPick(available);
   }
 
-  async generateMenu() {
-    const usedIds = new Set<string>();
-
-    const days: DayMenu[] = DAYS_OF_WEEK.map(day => ({
+  private async buildMenu(dayNames: string[]) {
+    const used = new Set<string>();
+    const days: DayMenu[] = dayNames.map(day => ({
       day,
       meals: this.mealTimes.map(mt => {
-        const meal = this.pickMeal(mt.name, usedIds);
-        if (meal?.id) usedIds.add(meal.id);
-        return {
-          meal_time: mt.name,
-          meal_id: meal?.id,
-          meal_name: meal?.name || 'Sin asignar',
-          meal_type: meal?.type || MealType.vegetables,
-          is_favorite: meal?.is_favorite || false,
-        } as DayMealEntry;
-      })
+        const meal = this.pickMeal(mt.name, used);
+        if (meal?.id) used.add(meal.id);
+        return this.entryFromMeal(mt.name, meal);
+      }),
     }));
-
     this.weeklyMenu = { days, ...(this.weeklyMenu?.id ? { id: this.weeklyMenu.id } : {}) };
     await this.saveMenu();
   }
 
-  async randomizeMeal(dayIndex: number, mealIndex: number) {
-    if (!this.weeklyMenu) return;
-    const entry = this.weeklyMenu.days[dayIndex].meals[mealIndex];
+  async generateMenu() {
+    if (this.weeklyMenu?.days?.length) {
+      const ok = await this.confirm.confirm({
+        title: 'Generar menú nuevo',
+        message: 'Se sustituirán todas las comidas de la semana por otras al azar.',
+        confirmText: 'Generar',
+      });
+      if (!ok) return;
+    }
+    this.swapSource = null;
+    await this.buildMenu(this.weeklyMenu?.days?.map(d => d.day) || WEEKDAYS);
+    this.toast.success('¡Menú generado!');
+  }
 
-    // Collect all meal IDs already used in the menu, excluding the current slot
-    const usedIds = new Set<string>();
-    for (const day of this.weeklyMenu.days) {
-      for (const e of day.meals) {
-        if (e !== entry && e.meal_id) usedIds.add(e.meal_id);
+  async toggleWeekend() {
+    if (!this.weeklyMenu) return;
+    if (this.hasWeekend) {
+      this.weeklyMenu.days = this.weeklyMenu.days.filter(d => !WEEKEND.includes(d.day));
+    } else {
+      const used = this.collectUsedIds();
+      for (const day of WEEKEND) {
+        this.weeklyMenu.days.push({
+          day,
+          meals: this.mealTimes.map(mt => {
+            const meal = this.pickMeal(mt.name, used);
+            if (meal?.id) used.add(meal.id);
+            return this.entryFromMeal(mt.name, meal);
+          }),
+        });
       }
     }
-
-    const meal = this.pickMeal(entry.meal_time, usedIds);
-    if (!meal) return;
-    entry.meal_id = meal.id;
-    entry.meal_name = meal.name;
-    entry.meal_type = meal.type;
-    entry.is_favorite = meal.is_favorite;
     await this.saveMenu();
   }
 
-  openMealSelector(dayIndex: number, mealIndex: number) {
-    this.selectedDayIndex = dayIndex;
-    this.selectedMealIndex = mealIndex;
+  async randomizeMeal(di: number, mi: number) {
+    if (!this.weeklyMenu) return;
+    const entry = this.weeklyMenu.days[di].meals[mi];
+    const meal = this.pickMeal(entry.meal_time, this.collectUsedIds(entry), entry.meal_id);
+    if (!meal) {
+      this.toast.info('No hay más comidas para este momento del día');
+      return;
+    }
+    Object.assign(entry, this.entryFromMeal(entry.meal_time, meal));
+    await this.saveMenu();
+  }
+
+  // ───────── Selector ─────────
+  onEntryTap(di: number, mi: number) {
+    if (this.swapSource) {
+      this.completeSwap(di, mi);
+      return;
+    }
+    this.selector = { day: di, meal: mi };
     this.selectorSearch = '';
-    this.selectorTypeFilter = null;
-    this.showMealSelector = true;
+    this.selectorType = null;
+    this.usedIds = this.collectUsedIds(this.selectorEntry || undefined);
   }
 
   filteredSelectorMeals(): Meal[] {
-    let filtered = this.meals;
-    if (this.weeklyMenu) {
-      const entry = this.weeklyMenu.days[this.selectedDayIndex].meals[this.selectedMealIndex];
-      filtered = filtered.filter(m => m.meal_time === entry.meal_time);
-    }
-    if (this.selectorTypeFilter) {
-      filtered = filtered.filter(m => m.type === this.selectorTypeFilter);
-    }
-    if (this.selectorSearch) {
-      const search = this.selectorSearch.toLowerCase();
-      filtered = filtered.filter(m => m.name.toLowerCase().includes(search));
-    }
-    return filtered;
+    const entry = this.selectorEntry;
+    if (!entry) return [];
+    let list = this.meals.filter(m => this.fitsTime(m, entry.meal_time));
+    if (this.selectorType) list = list.filter(m => m.type === this.selectorType);
+    const q = this.selectorSearch.trim().toLowerCase();
+    if (q) list = list.filter(m => m.name.toLowerCase().includes(q));
+    // Favorites first, then not-yet-used, then alphabetical
+    return [...list].sort((a, b) =>
+      Number(b.is_favorite) - Number(a.is_favorite) ||
+      Number(this.usedIds.has(a.id!)) - Number(this.usedIds.has(b.id!)) ||
+      a.name.localeCompare(b.name));
+  }
+
+  exactMatch(): boolean {
+    const q = this.selectorSearch.trim().toLowerCase();
+    return this.meals.some(m => m.name.toLowerCase() === q);
   }
 
   async selectMeal(meal: Meal) {
-    if (!this.weeklyMenu) return;
-    const entry = this.weeklyMenu.days[this.selectedDayIndex].meals[this.selectedMealIndex];
-    entry.meal_id = meal.id;
-    entry.meal_name = meal.name;
-    entry.meal_type = meal.type;
-    entry.is_favorite = meal.is_favorite;
-    this.showMealSelector = false;
+    const entry = this.selectorEntry;
+    if (!entry) return;
+    Object.assign(entry, this.entryFromMeal(entry.meal_time, meal));
+    this.selector = null;
     await this.saveMenu();
   }
 
-  async toggleFavorite(dayIndex: number, mealIndex: number) {
-    if (!this.weeklyMenu) return;
-    const entry = this.weeklyMenu.days[dayIndex].meals[mealIndex];
-    entry.is_favorite = !entry.is_favorite;
-    if (entry.meal_id) {
-      try {
-        await this.supabase.updateMeal(entry.meal_id, { is_favorite: entry.is_favorite });
-      } catch (err) {
-        console.error('Error updating favorite:', err);
-      }
-    }
+  async selectFreeText() {
+    const entry = this.selectorEntry;
+    const text = this.selectorSearch.trim();
+    if (!entry || !text) return;
+    Object.assign(entry, { meal_id: undefined, meal_name: text, meal_type: '', is_favorite: false });
+    this.selector = null;
     await this.saveMenu();
   }
 
-  // Drag and Drop
-  onDragStart(event: DragEvent, dayIndex: number, mealIndex: number) {
-    this.dragData = { dayIndex, mealIndex };
-    if (event.dataTransfer) {
-      event.dataTransfer.effectAllowed = 'move';
-    }
+  async clearEntry() {
+    const entry = this.selectorEntry;
+    if (!entry) return;
+    Object.assign(entry, this.emptyEntry(entry.meal_time));
+    this.selector = null;
+    await this.saveMenu();
   }
 
-  onDragOver(event: DragEvent, dayIndex: number, mealIndex: number) {
-    event.preventDefault();
-    if (event.dataTransfer) {
-      event.dataTransfer.dropEffect = 'move';
-    }
-    this.dragOverTarget = { day: dayIndex, meal: mealIndex };
-  }
-
-  onDragLeave() {
-    this.dragOverTarget = null;
-  }
-
-  async onDrop(event: DragEvent, targetDayIndex: number, targetMealIndex: number) {
-    event.preventDefault();
-    if (!this.dragData || !this.weeklyMenu) return;
-    const { dayIndex: srcDay, mealIndex: srcMeal } = this.dragData;
-    const srcEntry = this.weeklyMenu.days[srcDay].meals[srcMeal];
-    const tgtEntry = this.weeklyMenu.days[targetDayIndex].meals[targetMealIndex];
-
-    if (srcEntry.meal_time === tgtEntry.meal_time) {
-      const temp = { ...srcEntry };
-      Object.assign(srcEntry, { meal_id: tgtEntry.meal_id, meal_name: tgtEntry.meal_name, meal_type: tgtEntry.meal_type, is_favorite: tgtEntry.is_favorite });
-      Object.assign(tgtEntry, { meal_id: temp.meal_id, meal_name: temp.meal_name, meal_type: temp.meal_type, is_favorite: temp.is_favorite });
-      await this.saveMenu();
-    }
-    this.dragData = null;
-    this.dragOverTarget = null;
-  }
-
-  // Share
-  shareMenu() {
-    this.showShareModal = true;
-    this.copied = false;
-    this.selectedFriends = {};
-    this.shareMsg = '';
-  }
-
-  toggleFriendSelection(friendId: string) {
-    this.selectedFriends[friendId] = !this.selectedFriends[friendId];
-  }
-
-  get selectedFriendsCount(): number {
-    return Object.values(this.selectedFriends).filter(v => v).length;
-  }
-
-  async shareWithSelected() {
-    if (!this.weeklyMenu || this.selectedFriendsCount === 0) return;
-    this.sharing = true;
-    this.shareMsg = '';
+  async toggleFavorite(di: number, mi: number) {
+    if (!this.weeklyMenu) return;
+    const entry = this.weeklyMenu.days[di].meals[mi];
+    if (!entry.meal_id) return;
+    const fav = !entry.is_favorite;
+    // Keep every occurrence of this meal in sync (menu + library)
+    for (const d of this.weeklyMenu.days) for (const e of d.meals) if (e.meal_id === entry.meal_id) e.is_favorite = fav;
+    const meal = this.meals.find(m => m.id === entry.meal_id);
+    if (meal) meal.is_favorite = fav;
     try {
-      const ids = Object.entries(this.selectedFriends).filter(([_, v]) => v).map(([id]) => id);
-      for (const friendId of ids) {
-        await this.supabase.shareMenuWithFriend(friendId, this.weeklyMenu);
-      }
-      this.shareMsg = `¡Menú enviado a ${ids.length} amigo${ids.length !== 1 ? 's' : ''}!`;
-      this.selectedFriends = {};
+      await this.supabase.updateMeal(entry.meal_id, { is_favorite: fav });
     } catch (err) {
-      console.error('Error sharing menu:', err);
-    } finally {
-      this.sharing = false;
+      this.toast.error('No se pudo guardar el favorito', err);
     }
+    await this.saveMenu();
   }
 
+  // ───────── Swapping (tap-tap on mobile, drag & drop on desktop) ─────────
+  isSwapSource(di: number, mi: number) {
+    return this.swapSource?.day === di && this.swapSource?.meal === mi;
+  }
+
+  startSwap(di: number, mi: number) {
+    this.swapSource = { day: di, meal: mi };
+  }
+
+  private async completeSwap(di: number, mi: number) {
+    const src = this.swapSource;
+    this.swapSource = null;
+    if (!src || (src.day === di && src.meal === mi)) return;
+    if (await this.swap(src, { day: di, meal: mi })) this.toast.success('Intercambiadas');
+  }
+
+  private async swap(a: { day: number; meal: number }, b: { day: number; meal: number }): Promise<boolean> {
+    if (!this.weeklyMenu) return false;
+    const ea = this.weeklyMenu.days[a.day].meals[a.meal];
+    const eb = this.weeklyMenu.days[b.day].meals[b.meal];
+    if (ea.meal_time !== eb.meal_time) {
+      this.toast.info('Solo se pueden intercambiar comidas del mismo momento del día');
+      return false;
+    }
+    const tmp = { ...ea };
+    Object.assign(ea, { ...eb, meal_time: ea.meal_time });
+    Object.assign(eb, { ...tmp, meal_time: eb.meal_time });
+    await this.saveMenu();
+    return true;
+  }
+
+  onDragStart(event: DragEvent, day: number, meal: number) {
+    this.dragData = { day, meal };
+    if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+  }
+
+  onDragOver(event: DragEvent, day: number, meal: number) {
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+    this.dragOver = { day, meal };
+  }
+
+  async onDrop(event: DragEvent, day: number, meal: number) {
+    event.preventDefault();
+    const src = this.dragData;
+    this.dragData = null;
+    this.dragOver = null;
+    if (src && (src.day !== day || src.meal !== meal)) await this.swap(src, { day, meal });
+  }
+
+  // ───────── Sharing / persistence ─────────
   getMenuText(): string {
     if (!this.weeklyMenu) return '';
-    let text = '🍽️ Menú Semanal\n\n';
+    let text = '🍽️ Menú de la semana\n';
     for (const day of this.weeklyMenu.days) {
-      text += `📅 ${day.day}\n`;
+      text += `\n📅 ${day.day}\n`;
       for (const entry of day.meals) {
-        const emoji = this.getMealTimeEmoji(entry.meal_time);
-        text += `  ${emoji} ${this.getMealTimeLabel(entry.meal_time)}: ${entry.meal_name}`;
-        if (entry.is_favorite) text += ' ❤️';
-        text += '\n';
+        if (this.isEmpty(entry)) continue;
+        text += `  ${this.getMealTimeEmoji(entry.meal_time)} ${this.getMealTimeLabel(entry.meal_time)}: ${entry.meal_name}\n`;
       }
-      text += '\n';
     }
     return text;
-  }
-
-  async copyMenuText() {
-    try {
-      await navigator.clipboard.writeText(this.getMenuText());
-      this.copied = true;
-      setTimeout(() => this.copied = false, 2000);
-    } catch {}
   }
 
   async saveMenu() {
@@ -549,7 +587,7 @@ export class MenuComponent implements OnInit {
       const saved = await this.supabase.saveWeeklyMenu(this.weeklyMenu);
       this.weeklyMenu.id = saved.id;
     } catch (err) {
-      console.error('Error saving menu:', err);
+      this.toast.error('No se pudo guardar el menú', err);
     }
   }
 
@@ -557,23 +595,11 @@ export class MenuComponent implements OnInit {
     return day.meals.find(m => m.meal_time === timeName) || null;
   }
 
-  getMealTimeEmoji(timeName: string): string {
+  getMealTimeEmoji(timeName?: string): string {
     return this.mealTimes.find(t => t.name === timeName)?.emoji || '🍽️';
   }
 
-  getMealTimeLabel(timeName: string): string {
-    return this.mealTimes.find(t => t.name === timeName)?.display_name || timeName;
-  }
-
-  getMealTypeColor(type: MealType): string {
-    return MEAL_TYPE_COLORS[type] || '#94a3b8';
-  }
-
-  getMealTypeIcon(type: MealType): string {
-    return MEAL_TYPE_ICONS[type] || 'restaurant';
-  }
-
-  getMealTypeLabel(type: MealType): string {
-    return MEAL_TYPE_LABELS[type] || type;
+  getMealTimeLabel(timeName?: string): string {
+    return this.mealTimes.find(t => t.name === timeName)?.display_name || timeName || '';
   }
 }

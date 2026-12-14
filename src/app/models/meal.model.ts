@@ -5,13 +5,18 @@ export enum MealType {
   vegetables = 'vegetables',
 }
 
+/** Special meal_time value: the meal fits any meal time (lunch, dinner…). */
+export const ANY_MEAL_TIME = 'any';
+
 export interface Meal {
   id?: string;
   name: string;
   meal_time: string;
-  type: MealType;
+  /** A MealType value or the `name` of a custom meal type. */
+  type: string;
   is_favorite: boolean;
   is_hidden: boolean;
+  ingredients?: string[];
   custom_type_id?: string | null;
   user_id?: string;
 }
@@ -28,7 +33,7 @@ export interface DayMealEntry {
   meal_time: string;
   meal_id?: string;
   meal_name: string;
-  meal_type: MealType;
+  meal_type: string;
   is_favorite: boolean;
 }
 
@@ -87,6 +92,8 @@ export interface FriendRequest {
   receiver_name?: string;
 }
 
+export type SharedKind = 'menu' | 'meals_library' | 'shopping_list';
+
 export interface SharedMenu {
   id?: string;
   owner_id: string;
@@ -104,7 +111,9 @@ export interface UserProfile {
   avatar_url?: string;
 }
 
-export const DAYS_OF_WEEK = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes'];
+export const WEEKDAYS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes'];
+export const WEEKEND = ['Sábado', 'Domingo'];
+export const ALL_DAYS = [...WEEKDAYS, ...WEEKEND];
 
 export const DEFAULT_MEAL_TIMES: MealTime[] = [
   { name: 'comida', display_name: 'Comida', emoji: '🍽️', order_index: 0 },
@@ -131,3 +140,41 @@ export const MEAL_TYPE_LABELS: Record<MealType, string> = {
   [MealType.carbohydrates]: 'Carbohidratos',
   [MealType.vegetables]: 'Verduras',
 };
+
+export interface TypeInfo {
+  key: string;
+  label: string;
+  color: string;
+  icon: string;
+}
+
+/** Resolves color/icon/label for a default or custom meal type. */
+export function getTypeInfo(type: string | null | undefined, customTypes: CustomMealType[] = []): TypeInfo {
+  const key = type || '';
+  if (key in MEAL_TYPE_LABELS) {
+    const t = key as MealType;
+    return { key, label: MEAL_TYPE_LABELS[t], color: MEAL_TYPE_COLORS[t], icon: MEAL_TYPE_ICONS[t] };
+  }
+  const ct = customTypes.find(c => c.name === key);
+  return {
+    key,
+    label: ct?.display_name || key || 'Sin tipo',
+    color: ct?.color || '#94a3b8',
+    icon: ct?.icon || 'restaurant',
+  };
+}
+
+/** Default types + active custom types, as keys. */
+export function allTypeKeys(customTypes: CustomMealType[]): string[] {
+  return [...Object.values(MealType), ...customTypes.filter(c => c.is_active).map(c => c.name)];
+}
+
+export function slugify(text: string): string {
+  return text
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+}
