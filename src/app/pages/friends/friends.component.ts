@@ -37,7 +37,7 @@ import { ShoppingService } from '../../services/shopping.service';
             <div class="avatar w-9 h-9 text-sm">{{ initial(u.display_name || u.email) }}</div>
             <div class="flex-1 min-w-0">
               <p class="text-sm text-slate-200 truncate">{{ u.display_name }}</p>
-              <p class="text-xs text-slate-500 truncate">&#64;{{ u.email }}</p>
+              <p *ngIf="u.email" class="text-xs text-slate-500 truncate">&#64;{{ u.email }}</p>
             </div>
             <span *ngIf="isFriend(u.id)" class="text-xs text-emerald-400">Ya es tu amigo</span>
             <span *ngIf="!isFriend(u.id) && hasSentTo(u.id)" class="text-xs text-amber-400">Pendiente</span>
@@ -66,7 +66,7 @@ import { ShoppingService } from '../../services/shopping.service';
           <div class="avatar w-11 h-11 text-base">{{ initial(friend.display_name || friend.email) }}</div>
           <div class="flex-1 min-w-0">
             <p class="text-sm font-medium text-slate-100 truncate">{{ friend.display_name || 'Sin nombre' }}</p>
-            <p class="text-xs text-slate-500 truncate">&#64;{{ friend.email }}</p>
+            <p *ngIf="friend.email" class="text-xs text-slate-500 truncate">&#64;{{ friend.email }}</p>
           </div>
           <button (click)="removeFriend(friend)" class="icon-btn hover:!text-red-400" title="Eliminar amigo" aria-label="Eliminar amigo">
             <span class="material-icons-round text-xl">person_remove</span>
@@ -87,7 +87,7 @@ import { ShoppingService } from '../../services/shopping.service';
             <div class="avatar w-10 h-10 text-sm">{{ initial(req.sender_name || req.sender_email) }}</div>
             <div class="flex-1 min-w-0">
               <p class="text-sm font-medium text-slate-100 truncate">{{ req.sender_name || 'Sin nombre' }}</p>
-              <p class="text-xs text-slate-500 truncate">&#64;{{ req.sender_email }}</p>
+              <p *ngIf="req.sender_email" class="text-xs text-slate-500 truncate">&#64;{{ req.sender_email }}</p>
             </div>
             <button (click)="respondRequest(req, 'accepted')" class="icon-btn !bg-emerald-500/15 !text-emerald-400" aria-label="Aceptar">
               <span class="material-icons-round">check</span>

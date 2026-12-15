@@ -291,21 +291,23 @@ export class SupabaseService {
   }
 
   // ───────────────────────── Friends ─────────────────────────
-  /** Search users by username or display name (excluding yourself). */
+  /**
+   * Search users by username or display name (excluding yourself).
+   *
+   * user_profiles is shared with La Codicia del Sabio, which only lets other people
+   * read id, display_name, avatar_url and role: usernames are built from the email,
+   * so they stay private. search_users() matches the username on the server but
+   * never returns it.
+   */
   async searchUsers(query: string): Promise<UserProfile[]> {
     const q = sanitizeSearch(query);
     if (q.length < 2) return [];
-    const { data, error } = await this.supabase
-      .from('user_profiles')
-      .select('id, username, display_name, avatar_url')
-      .or(`username.ilike.%${q}%,display_name.ilike.%${q}%`)
-      .neq('id', this.uid)
-      .limit(10);
+    const { data, error } = await this.supabase.rpc('search_users', { p_query: q });
     if (error) throw error;
-    return (data || []).map((u: any) => ({
+    return ((data || []) as any[]).slice(0, 10).map((u) => ({
       id: u.id,
-      email: u.username,
-      display_name: u.display_name || u.username,
+      email: '',
+      display_name: u.display_name || 'Sin nombre',
       avatar_url: u.avatar_url,
     }));
   }
@@ -350,18 +352,16 @@ export class SupabaseService {
       .from('friendships')
       .select(`
         *,
-        sender:user_profiles!sender_id(id, username, display_name, avatar_url),
-        receiver:user_profiles!receiver_id(id, username, display_name, avatar_url)
+        sender:user_profiles!sender_id(id, display_name, avatar_url),
+        receiver:user_profiles!receiver_id(id, display_name, avatar_url)
       `)
       .or(`sender_id.eq.${this.uid},receiver_id.eq.${this.uid}`)
       .order('created_at', { ascending: false });
     if (error) throw error;
     return (data || []).map((r: any) => ({
       ...r,
-      sender_email: r.sender?.username,
-      sender_name: r.sender?.display_name || r.sender?.username,
-      receiver_email: r.receiver?.username,
-      receiver_name: r.receiver?.display_name || r.receiver?.username,
+      sender_name: r.sender?.display_name,
+      receiver_name: r.receiver?.display_name,
     }));
   }
 
@@ -393,8 +393,8 @@ export class SupabaseService {
       .from('friendships')
       .select(`
         *,
-        sender:user_profiles!sender_id(id, username, display_name, avatar_url),
-        receiver:user_profiles!receiver_id(id, username, display_name, avatar_url)
+        sender:user_profiles!sender_id(id, display_name, avatar_url),
+        receiver:user_profiles!receiver_id(id, display_name, avatar_url)
       `)
       .eq('status', 'accepted')
       .or(`sender_id.eq.${this.uid},receiver_id.eq.${this.uid}`);
@@ -408,8 +408,8 @@ export class SupabaseService {
       seen.add(other.id);
       friends.push({
         id: other.id,
-        email: other.username,
-        display_name: other.display_name || other.username,
+        email: '',
+        display_name: other.display_name,
         avatar_url: other.avatar_url,
       });
     }
@@ -447,13 +447,12 @@ export class SupabaseService {
     if (ownerIds.length > 0) {
       const { data: profiles } = await this.supabase
         .from('user_profiles')
-        .select('id, username, display_name')
+        .select('id, display_name')
         .in('id', ownerIds);
       const byId = new Map((profiles || []).map((p: any) => [p.id, p]));
       for (const m of menus) {
         const p: any = byId.get(m.owner_id);
-        m.owner_name = p?.display_name || p?.username || '';
-        m.owner_email = p?.username || '';
+        m.owner_name = p?.display_name || '';
       }
     }
     return menus;
@@ -466,12 +465,10 @@ export class SupabaseService {
 
   // ───────────────────────── Profile ─────────────────────────
   async getProfile(): Promise<(UserProfile & { username?: string; theme_colors?: any }) | null> {
-    const { data, error } = await this.supabase
-      .from('user_profiles')
-      .select('*')
-      .eq('id', this.uid)
-      .maybeSingle();
+    // Your own full profile (username included) only comes through get_my_profile().
+    const { data: rows, error } = await this.supabase.rpc('get_my_profile');
     if (error) throw error;
+    const data = (Array.isArray(rows) ? rows[0] : rows) ?? null;
     if (data) {
       data.email = data.username || data.email;
     }

@@ -432,9 +432,10 @@ export class ShoppingService {
   private async fetchPeople(ids: string[]): Promise<Map<string, ListPerson>> {
     const map = new Map<string, ListPerson>();
     if (ids.length === 0) return map;
-    const { data } = await this.db.from('user_profiles').select('id, username, display_name').in('id', ids);
+    // Only the public columns: usernames are private (see SupabaseService.searchUsers).
+    const { data } = await this.db.from('user_profiles').select('id, display_name').in('id', ids);
     for (const p of data || []) {
-      map.set(p.id, { id: p.id, name: p.display_name || p.username || 'Sin nombre', username: p.username });
+      map.set(p.id, { id: p.id, name: p.display_name || 'Sin nombre' });
     }
     for (const id of ids) if (!map.has(id)) map.set(id, { id, name: 'Sin nombre' });
     return map;
