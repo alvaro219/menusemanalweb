@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { SupabaseService } from '../../services/supabase.service';
 import { PantryService } from '../../services/pantry.service';
+import { ShoppingService } from '../../services/shopping.service';
 import { PantryItem, matchPantry, isExpiringSoon } from '../../models/pantry.model';
 import { ToastService } from '../../components/toast/toast.service';
 import { ConfirmModalService } from '../../components/confirm-modal/confirm-modal.service';
@@ -151,6 +152,7 @@ const EMPTY_LABEL = 'Sin asignar';
             <div *ngFor="let entry of day.meals; let mi = index"
                  class="group flex items-center gap-1 sm:gap-2 pl-2 pr-1 py-1 rounded-xl bg-slate-800/40 transition-all min-w-0"
                  [ngClass]="{
+                   'bg-emerald-500/5': entry.done && !swapSource,
                    'ring-2 ring-violet-400': isSwapSource(di, mi),
                    'ring-1 ring-violet-400/50 bg-violet-500/10': swapSource && !isSwapSource(di, mi) && entry.meal_time === swapSourceEntry?.meal_time,
                    'opacity-40': swapSource && entry.meal_time !== swapSourceEntry?.meal_time,
@@ -166,15 +168,16 @@ const EMPTY_LABEL = 'Sin asignar';
               <!-- Main tap area: open selector (or complete a swap) -->
               <button (click)="onEntryTap(di, mi)" class="flex-1 flex items-center gap-2.5 py-1.5 text-left min-w-0">
                 <div class="flex-shrink-0 w-8 h-8 rounded-lg flex items-center justify-center"
-                     [style.background]="isEmpty(entry) ? 'rgba(100,116,139,0.15)' : type(entry.meal_type).color + '22'">
-                  <span class="material-icons-round text-sm" [style.color]="isEmpty(entry) ? '#64748b' : type(entry.meal_type).color">
-                    {{ isEmpty(entry) ? 'add' : entry.meal_id ? type(entry.meal_type).icon : 'edit_note' }}
+                     [style.background]="isEmpty(entry) ? 'rgba(100,116,139,0.15)' : entry.done ? 'rgba(16,185,129,0.15)' : type(entry.meal_type).color + '22'">
+                  <span class="material-icons-round text-sm" [style.color]="isEmpty(entry) ? '#64748b' : entry.done ? '#34d399' : type(entry.meal_type).color">
+                    {{ isEmpty(entry) ? 'add' : entry.done ? 'check' : entry.meal_id ? type(entry.meal_type).icon : 'edit_note' }}
                   </span>
                 </div>
                 <div class="flex-1 min-w-0">
-                  <span class="block text-sm truncate" [title]="entry.meal_name" [ngClass]="isEmpty(entry) ? 'text-slate-500 italic' : 'text-slate-100'">{{ entry.meal_name }}</span>
+                  <span class="block text-sm truncate" [title]="entry.meal_name" [ngClass]="isEmpty(entry) ? 'text-slate-500 italic' : entry.done ? 'text-slate-400 line-through decoration-slate-600' : 'text-slate-100'">{{ entry.meal_name }}</span>
                   <span class="text-[11px] text-slate-500">{{ getMealTimeEmoji(entry.meal_time) }} {{ getMealTimeLabel(entry.meal_time) }}</span>
-                  <span *ngIf="entry.meal_id && homeUse[entry.meal_id]" class="text-[11px] text-emerald-400/90 ml-1.5" [title]="homeTitle(entry.meal_id)">
+                  <span *ngIf="entry.done" class="text-[11px] text-emerald-400/90 ml-1.5">· Hecha</span>
+                  <span *ngIf="!entry.done && entry.meal_id && homeUse[entry.meal_id]" class="text-[11px] text-emerald-400/90 ml-1.5" [title]="homeTitle(entry.meal_id)">
                     🏠 {{ homeUse[entry.meal_id] }}
                   </span>
                 </div>
@@ -182,6 +185,11 @@ const EMPTY_LABEL = 'Sin asignar';
 
               <!-- Actions -->
               <div *ngIf="!swapSource" class="flex items-center flex-shrink-0">
+                <button *ngIf="!isEmpty(entry)" (click)="openDone(di, mi)" class="icon-btn !w-9 !h-9"
+                        [ngClass]="entry.done ? '!text-emerald-400' : 'hover:!text-emerald-400'"
+                        [title]="entry.done ? 'Hecha (pulsa para desmarcar)' : 'Marcar como hecha'" aria-label="Hecha">
+                  <span class="material-icons-round text-[20px]">{{ entry.done ? 'check_circle' : 'check_circle_outline' }}</span>
+                </button>
                 <button (click)="randomizeMeal(di, mi)" class="icon-btn !w-9 !h-9 hover:!text-sky-400" title="Otra al azar" aria-label="Otra al azar">
                   <span class="material-icons-round text-[20px]">shuffle</span>
                 </button>
@@ -195,6 +203,39 @@ const EMPTY_LABEL = 'Sin asignar';
               </div>
             </div>
           </div>
+        </div>
+      </div>
+
+      <!-- "Hecha": take the ingredients used out of the inventory -->
+      <div *ngIf="doneSheet" class="fixed inset-0 z-[60] flex items-end sm:items-center justify-center sm:p-4 bg-black/60 backdrop-blur-sm" (click)="doneSheet = null">
+        <div class="sheet w-full sm:max-w-md max-h-[85vh] flex flex-col animate-slide-up" (click)="$event.stopPropagation()">
+          <div class="flex items-center justify-between mb-1 flex-shrink-0">
+            <h3 class="text-lg font-semibold text-white truncate">✅ {{ doneSheet.name }}</h3>
+            <button (click)="doneSheet = null" class="icon-btn" aria-label="Cerrar"><span class="material-icons-round">close</span></button>
+          </div>
+
+          <ng-container *ngIf="doneSheet.items.length; else nothingHome">
+            <p class="text-sm text-slate-400 mb-3 flex-shrink-0">¿Qué se ha gastado? Desmarca lo que todavía queda en casa.</p>
+            <div class="flex-1 overflow-y-auto space-y-1 -mx-1 px-1">
+              <label *ngFor="let row of doneSheet.items" class="flex items-center gap-3 p-3 rounded-xl hover:bg-white/5 cursor-pointer">
+                <input type="checkbox" [(ngModel)]="row.use" class="w-5 h-5 accent-emerald-500 flex-shrink-0">
+                <span class="flex-1 text-sm" [ngClass]="row.use ? 'text-slate-100' : 'text-slate-500'">{{ row.item.name }}</span>
+                <span *ngIf="row.item.quantity" class="text-xs text-slate-500">{{ row.item.quantity }}</span>
+              </label>
+            </div>
+            <label class="flex items-center gap-3 p-3 mt-2 rounded-xl bg-slate-800/50 cursor-pointer flex-shrink-0">
+              <input type="checkbox" [(ngModel)]="doneSheet.addToList" class="w-5 h-5 accent-sky-500 flex-shrink-0">
+              <span class="text-sm text-slate-300">Añadir lo gastado a la lista de la compra</span>
+            </label>
+          </ng-container>
+          <ng-template #nothingHome>
+            <p class="text-sm text-slate-400 my-3">No hay nada de esta comida en el inventario, así que no se descontará nada.</p>
+          </ng-template>
+
+          <button (click)="confirmDone()" [disabled]="doneSaving" class="btn-primary mt-3 flex items-center justify-center gap-2 flex-shrink-0">
+            <span class="material-icons-round text-lg">check</span>
+            {{ usedCount() ? 'Hecha · quitar ' + usedCount() + ' de casa' : 'Marcar como hecha' }}
+          </button>
         </div>
       </div>
 
@@ -285,7 +326,64 @@ export class MenuComponent implements OnInit {
     private toast: ToastService,
     private confirm: ConfirmModalService,
     public pantry: PantryService,
+    private shop: ShoppingService,
   ) {}
+
+  // ───────── "Hecha": cooked → discount the inventory ─────────
+  doneSheet: {
+    day: number; meal: number; name: string;
+    items: { item: PantryItem; use: boolean }[];
+    addToList: boolean;
+  } | null = null;
+  doneSaving = false;
+
+  usedCount(): number {
+    return this.doneSheet?.items.filter(r => r.use).length ?? 0;
+  }
+
+  async openDone(di: number, mi: number) {
+    const entry = this.weeklyMenu?.days[di]?.meals[mi];
+    if (!entry || this.isEmpty(entry)) return;
+    if (entry.done) {
+      entry.done = false;
+      await this.saveMenu();
+      this.toast.info('Desmarcada. Lo que se quitó de casa no se ha devuelto.');
+      return;
+    }
+    if (!this.pantry.loaded) {
+      try { await this.pantry.load(); } catch { /* without inventory just mark it */ }
+    }
+    const meal = entry.meal_id ? this.meals.find(m => m.id === entry.meal_id) : undefined;
+    // Free-text entries ("Sobras de lentejas") have no ingredient list: try the name itself.
+    const ingredients = meal ? meal.ingredients : [entry.meal_name];
+    const items = matchPantry(ingredients, this.pantry.items).map(item => ({ item, use: true }));
+    this.doneSheet = { day: di, meal: mi, name: entry.meal_name, items, addToList: false };
+  }
+
+  async confirmDone() {
+    const sheet = this.doneSheet;
+    const entry = sheet && this.weeklyMenu?.days[sheet.day]?.meals[sheet.meal];
+    if (!sheet || !entry || this.doneSaving) return;
+    this.doneSaving = true;
+    const used = sheet.items.filter(r => r.use).map(r => r.item);
+    try {
+      if (used.length) await this.pantry.remove(used.map(i => i.id));
+      if (used.length && sheet.addToList) {
+        if (!this.shop.loaded) await this.shop.load();
+        await this.shop.add(used.map(i => ({ name: i.name, category: i.category })));
+      }
+      entry.done = true;
+      this.doneSheet = null;
+      await this.saveMenu();
+      this.toast.success(used.length
+        ? `¡Hecha! ${used.length} quitado${used.length === 1 ? '' : 's'} de casa${sheet.addToList ? ' y a la lista' : ''}`
+        : '¡Marcada como hecha!');
+    } catch (err) {
+      this.toast.error('No se pudo actualizar el inventario', err);
+    } finally {
+      this.doneSaving = false;
+    }
+  }
 
   // ───────── Home inventory ─────────
   /** Prefer meals that use what's at home when generating. Remembered per device. */
@@ -440,12 +538,12 @@ export class MenuComponent implements OnInit {
   }
 
   private emptyEntry(mealTime: string): DayMealEntry {
-    return { meal_time: mealTime, meal_name: EMPTY_LABEL, meal_type: '', is_favorite: false };
+    return { meal_time: mealTime, meal_name: EMPTY_LABEL, meal_type: '', is_favorite: false, done: false };
   }
 
   private entryFromMeal(mealTime: string, meal: Meal | null): DayMealEntry {
     if (!meal) return this.emptyEntry(mealTime);
-    return { meal_time: mealTime, meal_id: meal.id, meal_name: meal.name, meal_type: meal.type, is_favorite: meal.is_favorite };
+    return { meal_time: mealTime, meal_id: meal.id, meal_name: meal.name, meal_type: meal.type, is_favorite: meal.is_favorite, done: false };
   }
 
   // ───────── Generation ─────────
@@ -661,7 +759,7 @@ export class MenuComponent implements OnInit {
     const entry = this.selectorEntry;
     const text = this.selectorSearch.trim();
     if (!entry || !text) return;
-    Object.assign(entry, { meal_id: undefined, meal_name: text, meal_type: '', is_favorite: false });
+    Object.assign(entry, { meal_id: undefined, meal_name: text, meal_type: '', is_favorite: false, done: false });
     this.selector = null;
     await this.saveMenu();
   }

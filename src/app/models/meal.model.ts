@@ -37,6 +37,8 @@ export interface DayMealEntry {
   meal_name: string;
   meal_type: string;
   is_favorite: boolean;
+  /** Already cooked this week (its ingredients were taken out of the inventory). */
+  done?: boolean;
 }
 
 export interface CustomMealType {

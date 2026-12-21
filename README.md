@@ -67,6 +67,7 @@ El proyecto incluye un workflow de GitHub Actions (`.github/workflows/deploy.yml
   - Al traer los ingredientes del menú, no se añade lo que ya tienes en casa.
 - **En casa (inventario)**: pestaña dentro de Compra. Lo que queda en casa, con cantidad y fecha de caducidad opcionales, agrupado por secciones y con aviso de lo que caduca pronto. «Se acabó» lo quita y lo pasa a la lista de la compra. Se comparte con el mismo hogar que la lista.
 - **Menú que aprovecha lo de casa** (🏠, activable): al generar se priorizan las comidas cuyos ingredientes tienes, primero lo que caduca pronto, y se reparte para no gastar el mismo ingrediente en varias comidas. Cada comida muestra cuántos de sus ingredientes hay en casa.
+- **Hecha** (✓ en cada comida del menú): al cocinarla, quita del inventario los ingredientes gastados (puedes desmarcar lo que aún queda) y, si quieres, los añade a la lista de la compra.
   - **Ingredientes del menú**: añade lo que necesitan las comidas de la semana (se puede pulsar de nuevo sin duplicar).
   - Marca lo que ya está en el carrito y compártela por WhatsApp, copiándola o enviándola a un amigo de la app.
 - **Comidas**: biblioteca con ingredientes, momento del día (o *Cualquiera*), tipo, favoritas y opción de ocultarlas del generador.
