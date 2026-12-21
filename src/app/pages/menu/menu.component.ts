@@ -3,6 +3,8 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { SupabaseService } from '../../services/supabase.service';
+import { PantryService } from '../../services/pantry.service';
+import { PantryItem, matchPantry, isExpiringSoon } from '../../models/pantry.model';
 import { ToastService } from '../../components/toast/toast.service';
 import { ConfirmModalService } from '../../components/confirm-modal/confirm-modal.service';
 import { ShareSheetComponent } from '../../components/share-sheet/share-sheet.component';
@@ -46,10 +48,18 @@ const EMPTY_LABEL = 'Sin asignar';
 
       <!-- Toolbar -->
       <div *ngIf="weeklyMenu" class="flex items-center justify-between gap-2">
-        <button (click)="toggleWeekend()" class="chip" [ngClass]="{ 'chip-active': hasWeekend }">
-          <span class="material-icons-round text-sm">{{ hasWeekend ? 'check' : 'add' }}</span>
-          Fin de semana
-        </button>
+        <div class="flex flex-wrap gap-1.5">
+          <button (click)="toggleWeekend()" class="chip" [ngClass]="{ 'chip-active': hasWeekend }">
+            <span class="material-icons-round text-sm">{{ hasWeekend ? 'check' : 'add' }}</span>
+            Fin de semana
+          </button>
+          <button *ngIf="pantry.items.length" (click)="toggleUsePantry()" class="chip"
+                  [ngClass]="usePantry ? '!bg-emerald-500/15 !text-emerald-300 !border-emerald-500/30' : ''"
+                  title="Al generar, dar prioridad a comidas con ingredientes que ya tienes en casa">
+            <span class="material-icons-round text-sm">kitchen</span>
+            Aprovechar lo de casa
+          </button>
+        </div>
         <div class="flex gap-1 p-1 rounded-xl bg-slate-800/40">
           <button (click)="view = 'cards'" class="px-2.5 py-1 rounded-lg text-xs flex items-center gap-1"
                   [ngClass]="view === 'cards' ? 'bg-sky-500/20 text-sky-300' : 'text-slate-400'">
@@ -60,6 +70,15 @@ const EMPTY_LABEL = 'Sin asignar';
             <span class="material-icons-round text-base">table_chart</span><span class="hidden sm:inline">Resumen</span>
           </button>
         </div>
+      </div>
+
+      <!-- Expiring at home and not used by the menu -->
+      <div *ngIf="usePantry && unusedExpiring.length" class="rounded-xl px-3 py-2.5 bg-amber-500/10 border border-amber-500/25 flex items-start gap-2 text-sm">
+        <span class="material-icons-round text-amber-300 text-lg">schedule</span>
+        <span class="flex-1 text-amber-100">
+          Caduca pronto y no está en el menú: <b>{{ unusedExpiringNames }}</b>.
+          <span class="text-amber-200/80">Pulsa <b>Generar</b> para aprovecharlo<span *ngIf="!anyMealUses(unusedExpiring)"> (ninguna comida lo lleva en sus ingredientes)</span>.</span>
+        </span>
       </div>
 
       <!-- No meals yet -->
@@ -155,6 +174,9 @@ const EMPTY_LABEL = 'Sin asignar';
                 <div class="flex-1 min-w-0">
                   <span class="block text-sm truncate" [title]="entry.meal_name" [ngClass]="isEmpty(entry) ? 'text-slate-500 italic' : 'text-slate-100'">{{ entry.meal_name }}</span>
                   <span class="text-[11px] text-slate-500">{{ getMealTimeEmoji(entry.meal_time) }} {{ getMealTimeLabel(entry.meal_time) }}</span>
+                  <span *ngIf="entry.meal_id && homeUse[entry.meal_id]" class="text-[11px] text-emerald-400/90 ml-1.5" [title]="homeTitle(entry.meal_id)">
+                    🏠 {{ homeUse[entry.meal_id] }}
+                  </span>
                 </div>
               </button>
 
@@ -208,6 +230,7 @@ const EMPTY_LABEL = 'Sin asignar';
                     [ngClass]="{ 'bg-white/5': meal.id === selectorEntry?.meal_id }">
               <span class="material-icons-round text-base" [style.color]="type(meal.type).color">{{ type(meal.type).icon }}</span>
               <span class="flex-1 text-sm text-slate-200">{{ meal.name }}</span>
+              <span *ngIf="homeUse[meal.id!]" class="text-[10px] text-emerald-400" [title]="homeTitle(meal.id!)">🏠 {{ homeUse[meal.id!] }} en casa</span>
               <span *ngIf="usedIds.has(meal.id!)" class="text-[10px] text-slate-500">ya en el menú</span>
               <span *ngIf="meal.is_favorite" class="material-icons-round text-sm text-pink-400">favorite</span>
             </button>
@@ -261,7 +284,86 @@ export class MenuComponent implements OnInit {
     private supabase: SupabaseService,
     private toast: ToastService,
     private confirm: ConfirmModalService,
+    public pantry: PantryService,
   ) {}
+
+  // ───────── Home inventory ─────────
+  /** Prefer meals that use what's at home when generating. Remembered per device. */
+  usePantry = localStorage.getItem('menu_use_pantry') !== '0';
+  /** meal id → how many of its ingredients are at home */
+  homeUse: Record<string, number> = {};
+  /** Expiring items no meal in the current menu uses. */
+  unusedExpiring: PantryItem[] = [];
+  /** During a generation: inventory not yet "claimed" by a placed meal. */
+  private pantryLeft: PantryItem[] = [];
+
+  toggleUsePantry() {
+    this.usePantry = !this.usePantry;
+    localStorage.setItem('menu_use_pantry', this.usePantry ? '1' : '0');
+    this.toast.info(this.usePantry
+      ? 'Al generar se priorizarán las comidas con ingredientes de casa'
+      : 'El inventario no se tendrá en cuenta al generar');
+  }
+
+  get unusedExpiringNames(): string {
+    return this.unusedExpiring.map(i => i.name).join(', ');
+  }
+
+  homeTitle(mealId: string): string {
+    const meal = this.meals.find(m => m.id === mealId);
+    return 'En casa: ' + matchPantry(meal?.ingredients, this.pantry.items).map(i => i.name).join(', ');
+  }
+
+  anyMealUses(items: PantryItem[]): boolean {
+    return this.meals.some(m => matchPantry(m.ingredients, items).length > 0);
+  }
+
+  /** Recompute the 🏠 badges and the "expiring, not in the menu" notice. */
+  private refreshHome() {
+    const items = this.pantry.items;
+    this.homeUse = {};
+    for (const m of this.meals) {
+      const n = matchPantry(m.ingredients, items).length;
+      if (n) this.homeUse[m.id!] = n;
+    }
+    const menuMeals = (this.weeklyMenu?.days || []).flatMap(d => d.meals)
+      .map(e => this.meals.find(m => m.id === e.meal_id)).filter(Boolean) as Meal[];
+    const covered = new Set(menuMeals.flatMap(m => matchPantry(m.ingredients, items)).map(i => i.id));
+    this.unusedExpiring = items.filter(i => isExpiringSoon(i) && !covered.has(i.id));
+  }
+
+  /** Inventory available to a generation: everything, minus what meals already in the menu use. */
+  private resetPantryLeft(keepMenu: boolean, except?: DayMealEntry) {
+    if (!this.usePantry) { this.pantryLeft = []; return; }
+    let left = [...this.pantry.items];
+    if (keepMenu) {
+      for (const d of this.weeklyMenu?.days || []) for (const e of d.meals) {
+        if (e === except || !e.meal_id) continue;
+        const used = matchPantry(this.meals.find(m => m.id === e.meal_id)?.ingredients, left);
+        left = left.filter(i => !used.includes(i));
+      }
+    }
+    this.pantryLeft = left;
+  }
+
+  /** A meal was placed: what it uses is no longer "left" for the next picks. */
+  private claim(meal: Meal | null) {
+    if (!meal || !this.pantryLeft.length) return;
+    const used = matchPantry(meal.ingredients, this.pantryLeft);
+    if (used.length) this.pantryLeft = this.pantryLeft.filter(i => !used.includes(i));
+  }
+
+  /** Extra weight for meals using leftover inventory; expiring items count much more. */
+  private pantryWeight(meal: Meal): number {
+    if (!this.pantryLeft.length) return 1;
+    const used = matchPantry(meal.ingredients, this.pantryLeft);
+    return 1 + 2 * used.length + 4 * used.filter(isExpiringSoon).length;
+  }
+
+  /** Meals that would use something about to expire. */
+  private usesExpiring(meal: Meal): boolean {
+    return this.pantryLeft.length > 0 && matchPantry(meal.ingredients, this.pantryLeft).some(isExpiringSoon);
+  }
 
   async ngOnInit() {
     this.loading = true;
@@ -279,6 +381,7 @@ export class MenuComponent implements OnInit {
       this.customTypes = customTypes;
       this.typeKeys = allTypeKeys(customTypes);
       this.weeklyMenu = menu;
+      try { await this.pantry.load(); } catch { /* inventory is optional */ }
       if (this.weeklyMenu?.days?.length) {
         this.alignWithMealTimes();
       } else if (this.meals.length > 0) {
@@ -288,6 +391,7 @@ export class MenuComponent implements OnInit {
       this.toast.error('No se pudo cargar el menú', err);
     } finally {
       this.loading = false;
+      this.refreshHome();
     }
   }
 
@@ -358,9 +462,9 @@ export class MenuComponent implements OnInit {
     return types[types.length - 1].meal_type;
   }
 
-  /** Weighted random choice: favorites are 3× more likely, but not guaranteed. */
+  /** Weighted random choice: favorites are 3× more likely, and meals using leftovers at home too. */
   private weightedPick(list: Meal[]): Meal {
-    const weights = list.map(m => (m.is_favorite ? 3 : 1));
+    const weights = list.map(m => (m.is_favorite ? 3 : 1) * this.pantryWeight(m));
     let r = Math.random() * weights.reduce((a, b) => a + b, 0);
     for (let i = 0; i < list.length; i++) {
       r -= weights[i];
@@ -386,6 +490,10 @@ export class MenuComponent implements OnInit {
       if (free.length > 0) available = free;
     }
     if (available.length === 0) return null;
+
+    // Something at home is about to expire: use it before following the type mix.
+    const urgent = available.filter(m => this.usesExpiring(m));
+    if (urgent.length > 0) return this.weightedPick(urgent);
 
     const desiredType = this.pickTypeByDistribution(mealTimeName);
     if (desiredType) {
@@ -433,6 +541,7 @@ export class MenuComponent implements OnInit {
       // A meal for this exact time goes in its own slot; an "any time" one in any free slot of that day.
       const specific = target.slots.filter(mi => this.mealTimes[mi].name === meal.meal_time);
       grid[target.di][randomOf(specific.length ? specific : target.slots)] = meal;
+      this.claim(meal);
     }
 
     // 2) All its days were taken: a random free slot on another day
@@ -442,6 +551,7 @@ export class MenuComponent implements OnInit {
       if (free.length === 0) continue;
       const [di, mi] = randomOf(free);
       grid[di][mi] = meal;
+      this.claim(meal);
     }
 
     // 3) The rest, at random
@@ -452,6 +562,7 @@ export class MenuComponent implements OnInit {
         if (!meal) {
           meal = this.pickMeal(mt.name, used, undefined, day, menuDays);
           if (meal?.id) used.add(meal.id);
+          this.claim(meal);
         }
         return this.entryFromMeal(mt.name, meal);
       }),
@@ -459,6 +570,7 @@ export class MenuComponent implements OnInit {
   }
 
   private async buildMenu(dayNames: string[]) {
+    this.resetPantryLeft(false);
     const days = this.fillDays(dayNames, new Set<string>());
     this.weeklyMenu = { days, ...(this.weeklyMenu?.id ? { id: this.weeklyMenu.id } : {}) };
     await this.saveMenu();
@@ -484,6 +596,7 @@ export class MenuComponent implements OnInit {
       this.weeklyMenu.days = this.weeklyMenu.days.filter(d => !WEEKEND.includes(d.day));
     } else {
       const menuDays = [...this.weeklyMenu.days.map(d => d.day), ...WEEKEND];
+      this.resetPantryLeft(true);
       this.weeklyMenu.days.push(...this.fillDays(WEEKEND, this.collectUsedIds(), menuDays));
     }
     await this.saveMenu();
@@ -492,6 +605,7 @@ export class MenuComponent implements OnInit {
   async randomizeMeal(di: number, mi: number) {
     if (!this.weeklyMenu) return;
     const entry = this.weeklyMenu.days[di].meals[mi];
+    this.resetPantryLeft(true, entry);
     const day = this.weeklyMenu.days[di].day;
     const meal = this.pickMeal(entry.meal_time, this.collectUsedIds(entry), entry.meal_id, day,
       this.weeklyMenu.days.map(d => d.day));
@@ -525,6 +639,7 @@ export class MenuComponent implements OnInit {
     // Favorites first, then not-yet-used, then alphabetical
     return [...list].sort((a, b) =>
       Number(b.is_favorite) - Number(a.is_favorite) ||
+      (this.homeUse[b.id!] || 0) - (this.homeUse[a.id!] || 0) ||
       Number(this.usedIds.has(a.id!)) - Number(this.usedIds.has(b.id!)) ||
       a.name.localeCompare(b.name));
   }
@@ -642,6 +757,7 @@ export class MenuComponent implements OnInit {
 
   async saveMenu() {
     if (!this.weeklyMenu) return;
+    this.refreshHome();
     try {
       const saved = await this.supabase.saveWeeklyMenu(this.weeklyMenu);
       this.weeklyMenu.id = saved.id;

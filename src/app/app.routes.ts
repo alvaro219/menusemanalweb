@@ -10,6 +10,7 @@ import { MealTypesComponent } from './pages/meal-types/meal-types.component';
 import { FriendsComponent } from './pages/friends/friends.component';
 import { ConfigComponent } from './pages/config/config.component';
 import { ShoppingComponent } from './pages/shopping/shopping.component';
+import { PantryComponent } from './pages/pantry/pantry.component';
 
 export const routes: Routes = [
   { path: 'login', component: LoginComponent },
@@ -23,6 +24,7 @@ export const routes: Routes = [
       { path: 'menu', component: MenuComponent },
       { path: 'meals', component: MealsComponent },
       { path: 'shopping', component: ShoppingComponent },
+      { path: 'shopping/pantry', component: PantryComponent },
       { path: 'friends', component: FriendsComponent },
       { path: 'config', component: ConfigComponent },
       // Reached from Ajustes

@@ -63,6 +63,10 @@ El proyecto incluye un workflow de GitHub Actions (`.github/workflows/deploy.yml
   - **Básicos**: lo que compras siempre, a un toque.
   - **Cada semana** (recurrentes): marca básicos como agua o leche y se añaden solos a la lista al empezar cada semana. Cada usuario tiene los suyos.
   - **Compartida en tiempo real**: invita a tu pareja o familia (deben ser amigos en la app). Todos editáis la misma lista y veis al instante lo que añade o marca cada uno.
+  - **Guardar en casa**: lo tachado en el carrito pasa al inventario con un toque.
+  - Al traer los ingredientes del menú, no se añade lo que ya tienes en casa.
+- **En casa (inventario)**: pestaña dentro de Compra. Lo que queda en casa, con cantidad y fecha de caducidad opcionales, agrupado por secciones y con aviso de lo que caduca pronto. «Se acabó» lo quita y lo pasa a la lista de la compra. Se comparte con el mismo hogar que la lista.
+- **Menú que aprovecha lo de casa** (🏠, activable): al generar se priorizan las comidas cuyos ingredientes tienes, primero lo que caduca pronto, y se reparte para no gastar el mismo ingrediente en varias comidas. Cada comida muestra cuántos de sus ingredientes hay en casa.
   - **Ingredientes del menú**: añade lo que necesitan las comidas de la semana (se puede pulsar de nuevo sin duplicar).
   - Marca lo que ya está en el carrito y compártela por WhatsApp, copiándola o enviándola a un amigo de la app.
 - **Comidas**: biblioteca con ingredientes, momento del día (o *Cualquiera*), tipo, favoritas y opción de ocultarlas del generador.
@@ -77,6 +81,7 @@ Ejecuta en **Supabase → SQL Editor** (son idempotentes). Basta con el segundo,
 1. `supabase/migrations/20261214_shopping_list.sql`: columna `meals.ingredients` y tabla `shopping_lists`.
 2. `supabase/migrations/20261215_shared_shopping_list.sql`: tabla `shopping_items` (un artículo por fila), miembros e invitaciones, recurrentes, funciones RPC y publicación Realtime.
 3. `supabase/migrations/20261216_meal_preferred_day.sql`: columna `meals.preferred_day`.
+4. `supabase/migrations/20261221_pantry.sql`: tabla `pantry_items` (inventario de casa), compartida con el hogar y en tiempo real.
 
 Hasta que se ejecuten, la app sigue funcionando: la lista se guarda solo en el navegador (con recurrentes, pero sin compartir) y los ingredientes no se guardan. Se muestra un aviso.
 
@@ -94,6 +99,7 @@ src/app/
 ├── services/
 │   ├── supabase.service.ts        # Acceso a datos (Supabase)
 │   ├── shopping.service.ts        # Lista de la compra: tiempo real, invitaciones, recurrentes
+│   ├── pantry.service.ts          # Inventario de casa (mismo hogar que la lista)
 │   ├── theme.service.ts           # Colores del tema
 │   └── auth-errors.ts             # Mensajes de error de login en español
 ├── guards/auth.guard.ts

@@ -8,6 +8,8 @@ import { ShoppingService, NewItem } from '../../services/shopping.service';
 import { ToastService } from '../../components/toast/toast.service';
 import { ConfirmModalService } from '../../components/confirm-modal/confirm-modal.service';
 import { ShareSheetComponent } from '../../components/share-sheet/share-sheet.component';
+import { ShoppingTabsComponent } from '../../components/shopping-tabs/shopping-tabs.component';
+import { PantryService } from '../../services/pantry.service';
 import { UserProfile } from '../../models/meal.model';
 import {
   ShoppingItem, SHOPPING_CATEGORIES, ShoppingCategory, ListPerson,
@@ -22,9 +24,11 @@ interface CategoryGroup {
 @Component({
   selector: 'app-shopping',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink, ShareSheetComponent],
+  imports: [CommonModule, FormsModule, RouterLink, ShareSheetComponent, ShoppingTabsComponent],
   template: `
     <div class="space-y-4 animate-fade-in pb-4 max-w-2xl mx-auto">
+      <app-shopping-tabs></app-shopping-tabs>
+
       <!-- Header -->
       <div class="flex items-start justify-between gap-3">
         <div class="min-w-0">
@@ -164,7 +168,13 @@ interface CategoryGroup {
             <span class="material-icons-round text-sm">shopping_cart_checkout</span>
             En el carrito ({{ checkedItems.length }})
           </p>
-          <button (click)="clearChecked()" class="text-xs text-red-300/80 hover:text-red-300">Quitar de la lista</button>
+          <div class="flex items-center gap-3">
+            <button (click)="clearChecked()" class="text-xs text-red-300/80 hover:text-red-300">Quitar</button>
+            <button (click)="storeChecked()" class="text-xs font-medium text-emerald-300 hover:text-emerald-200 flex items-center gap-1"
+                    title="Pasar lo comprado al inventario de casa">
+              <span class="material-icons-round text-sm">kitchen</span> Guardar en casa
+            </button>
+          </div>
         </div>
         <ul>
           <li *ngFor="let item of checkedItems; trackBy: trackItem">
@@ -374,6 +384,7 @@ export class ShoppingComponent implements OnInit, OnDestroy {
 
   constructor(
     public shop: ShoppingService,
+    private pantry: PantryService,
     private supabase: SupabaseService,
     private toast: ToastService,
     private confirm: ConfirmModalService,
@@ -465,6 +476,18 @@ export class ShoppingComponent implements OnInit, OnDestroy {
     this.run(() => this.shop.remove([item.id]));
   }
 
+  /** Bought: move the ticked items to the home inventory and off the list. */
+  storeChecked() {
+    const items = [...this.checkedItems];
+    if (!items.length) return;
+    this.run(async () => {
+      if (!this.pantry.loaded) await this.pantry.load();
+      await this.pantry.add(items.map(i => ({ name: i.name, quantity: i.quantity, category: i.category })));
+      await this.shop.remove(items.map(i => i.id));
+      this.toast.success(`${items.length} artículo${items.length === 1 ? '' : 's'} guardado${items.length === 1 ? '' : 's'} en casa`);
+    }, 'No se pudo guardar en casa');
+  }
+
   clearChecked() {
     this.run(() => this.shop.remove(this.checkedItems.map(i => i.id)));
   }
@@ -500,6 +523,10 @@ export class ShoppingComponent implements OnInit, OnDestroy {
       const stale = this.shop.items.filter(i => i.source === 'menu' && !i.checked && (!i.added_by || i.added_by === this.shop.me));
       await this.shop.remove(stale.map(i => i.id));
 
+      // What's already at home isn't bought again
+      try { await this.pantry.load(); } catch { /* inventory unavailable: add everything */ }
+      const atHome = new Set<string>();
+
       const toAdd: NewItem[] = [];
       let mealsWithoutIngredients = 0;
       for (const day of menu.days) {
@@ -508,13 +535,18 @@ export class ShoppingComponent implements OnInit, OnDestroy {
           if (!meal) continue;
           if (!meal.ingredients?.length) { mealsWithoutIngredients++; continue; }
           for (const ing of meal.ingredients) {
-            toAdd.push({ ...parseItemText(ing), source: 'menu', forMeal: meal.name });
+            const parsed = parseItemText(ing);
+            if (this.pantry.has(ing)) { atHome.add(parsed.name); continue; }
+            toAdd.push({ ...parsed, source: 'menu', forMeal: meal.name });
           }
         }
       }
       const added = await this.shop.add(toAdd);
+      const homeNote = atHome.size ? ` (${atHome.size} ya los tienes en casa)` : '';
       if (added > 0) {
-        this.toast.success(`Añadidos ${added} ingrediente${added === 1 ? '' : 's'} del menú`);
+        this.toast.success(`Añadidos ${added} ingrediente${added === 1 ? '' : 's'} del menú${homeNote}`);
+      } else if (atHome.size > 0) {
+        this.toast.info(`Nada que comprar: ${atHome.size} ingrediente${atHome.size === 1 ? '' : 's'} ya los tienes en casa`);
       } else if (mealsWithoutIngredients > 0) {
         this.toast.info('Tus comidas aún no tienen ingredientes. Añádelos desde Comidas → editar.');
       } else {
