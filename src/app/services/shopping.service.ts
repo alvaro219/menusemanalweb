@@ -112,7 +112,7 @@ export class ShoppingService {
     if (!me) return;
 
     const { data: rows, error } = await this.db
-      .from('shopping_lists')
+      .from('menus_shopping_lists')
       .select('user_id, staples, members, invited, recurring, recurring_week');
     if (error) {
       if (isMissingSchema(error)) return this.loadLocal();
@@ -128,7 +128,7 @@ export class ShoppingService {
     this.ownerId = joined ? joined.user_id : me;
 
     const { data: itemRows, error: itemsError } = await this.db
-      .from('shopping_items')
+      .from('menus_shopping_items')
       .select('*')
       .eq('list_owner', this.ownerId)
       .order('created_at');
@@ -170,12 +170,12 @@ export class ShoppingService {
     this.staples = local?.staples?.length ? local.staples : [...DEFAULT_STAPLES];
     this.recurring = local?.recurring || [];
     this.recurringWeek = local?.recurring_week || null;
-    await this.db.from('shopping_lists').upsert(
+    await this.db.from('menus_shopping_lists').upsert(
       { user_id: this.me, staples: this.staples, recurring: this.recurring, recurring_week: this.recurringWeek },
       { onConflict: 'user_id' });
     if (this.isMine && local?.items?.length && this.items.length === 0) {
       this.items = local.items.map(i => ({ ...i, added_by: this.me }));
-      const { error } = await this.db.from('shopping_items').insert(this.items.map(i => this.toRow(i)));
+      const { error } = await this.db.from('menus_shopping_items').insert(this.items.map(i => this.toRow(i)));
       if (!error) localStorage.removeItem(this.localKey);
     }
   }
@@ -220,13 +220,16 @@ export class ShoppingService {
     this.channel = this.db
       .channel(`shopping-${this.ownerId}`)
       .on('postgres_changes',
-        { event: '*', schema: 'public', table: 'shopping_items', filter: `list_owner=eq.${this.ownerId}` },
+        {
+          event: '*', schema: 'public', table: 'menus_shopping_items',
+          filter: `list_owner=eq.${this.ownerId}`,
+        },
         payload => this.onItemChange(payload))
       // DELETE events can't be filtered server-side; we ignore ids we don't have.
-      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'shopping_items' },
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'menus_shopping_items' },
         payload => this.onItemChange(payload))
       // Someone joined/left/invited: reload membership.
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'shopping_lists' },
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'menus_shopping_lists' },
         () => this.scheduleReload())
       .subscribe(status => {
         this.live = status === 'SUBSCRIBED';
@@ -308,12 +311,12 @@ export class ShoppingService {
     } else {
       if (inserts.length) {
         // ignoreDuplicates: a weekly item added at the same moment from another device is skipped
-        const { error } = await this.db.from('shopping_items')
+        const { error } = await this.db.from('menus_shopping_items')
           .upsert(inserts.map(i => this.toRow(i)), { onConflict: 'id', ignoreDuplicates: true });
         if (error) throw error;
       }
       if (updates.length) {
-        const { error } = await this.db.from('shopping_items').upsert(updates.map(i => this.toRow(i)));
+        const { error } = await this.db.from('menus_shopping_items').upsert(updates.map(i => this.toRow(i)));
         if (error) throw error;
       }
     }
@@ -325,7 +328,7 @@ export class ShoppingService {
     this.emit();
     if (this.mode === 'local') return this.saveLocal();
     const row = this.toRow(item);
-    const { error } = await this.db.from('shopping_items')
+    const { error } = await this.db.from('menus_shopping_items')
       .update({
         name: row.name, quantity: row.quantity, category: row.category, checked: row.checked,
         for_meals: row.for_meals, updated_at: new Date().toISOString(),
@@ -340,7 +343,7 @@ export class ShoppingService {
     this.items = this.items.filter(i => !set.has(i.id));
     this.emit();
     if (this.mode === 'local') return this.saveLocal();
-    const { error } = await this.db.from('shopping_items').delete().in('id', ids);
+    const { error } = await this.db.from('menus_shopping_items').delete().in('id', ids);
     if (error) throw error;
   }
 
@@ -354,7 +357,7 @@ export class ShoppingService {
     if (prefs.recurring) this.recurring = prefs.recurring;
     this.emit();
     if (this.mode === 'local') return this.saveLocal();
-    const { error } = await this.db.from('shopping_lists').upsert({
+    const { error } = await this.db.from('menus_shopping_lists').upsert({
       user_id: this.me,
       staples: this.staples,
       recurring: this.recurring,
@@ -378,14 +381,14 @@ export class ShoppingService {
   // ───────────────────────── Sharing ─────────────────────────
 
   async invite(friendId: string) {
-    const { error } = await this.db.rpc('invite_to_shopping_list', { friend: friendId });
+    const { error } = await this.db.rpc('menus_invite_to_shopping_list', { friend: friendId });
     if (error) throw error;
     await this.load();
   }
 
   /** Cancel an invitation or remove a member from my list. */
   async removePerson(personId: string) {
-    const { error } = await this.db.rpc('remove_from_shopping_list', { friend: personId });
+    const { error } = await this.db.rpc('menus_remove_from_shopping_list', { friend: personId });
     if (error) throw error;
     await this.load();
   }
@@ -393,7 +396,7 @@ export class ShoppingService {
   /** Accept/decline an invitation. On accept, my pending items are copied into the shared list. */
   async respond(ownerId: string, accept: boolean) {
     const myPending = this.isMine ? this.items.filter(i => !i.checked) : [];
-    const { error } = await this.db.rpc('respond_shopping_invite', { owner: ownerId, accept });
+    const { error } = await this.db.rpc('menus_respond_shopping_invite', { owner: ownerId, accept });
     if (error) throw error;
     await this.load();
     if (accept && myPending.length) {
@@ -404,7 +407,7 @@ export class ShoppingService {
   /** Leave the list I joined and go back to my own. */
   async leave() {
     if (this.isMine) return;
-    const { error } = await this.db.rpc('leave_shopping_list', { owner: this.ownerId });
+    const { error } = await this.db.rpc('menus_leave_shopping_list', { owner: this.ownerId });
     if (error) throw error;
     this.unsubscribe();
     await this.load();
@@ -414,7 +417,7 @@ export class ShoppingService {
   async countInvitations(): Promise<number> {
     if (!this.me) return 0;
     const { count, error } = await this.db
-      .from('shopping_lists')
+      .from('menus_shopping_lists')
       .select('user_id', { count: 'exact', head: true })
       .contains('invited', [this.me]);
     return error ? 0 : count || 0;
@@ -433,7 +436,7 @@ export class ShoppingService {
     const map = new Map<string, ListPerson>();
     if (ids.length === 0) return map;
     // Only the public columns: usernames are private (see SupabaseService.searchUsers).
-    const { data } = await this.db.from('user_profiles').select('id, display_name').in('id', ids);
+    const { data } = await this.db.from('menus_profiles').select('id, display_name').in('id', ids);
     for (const p of data || []) {
       map.set(p.id, { id: p.id, name: p.display_name || 'Sin nombre' });
     }

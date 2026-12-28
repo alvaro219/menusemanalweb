@@ -97,7 +97,7 @@ export class SupabaseService {
   // ───────────────────────── Meals ─────────────────────────
   async getMeals(): Promise<Meal[]> {
     const { data, error } = await this.supabase
-      .from('meals')
+      .from('menus_meals')
       .select('*')
       .eq('user_id', this.uid)
       .order('name');
@@ -145,15 +145,15 @@ export class SupabaseService {
 
   async addMeal(meal: Partial<Meal>): Promise<Meal> {
     return this.writeMeal({ ...meal, user_id: this.uid }, p =>
-      this.supabase.from('meals').insert(p).select().single());
+      this.supabase.from('menus_meals').insert(p).select().single());
   }
 
   async addMeals(meals: Partial<Meal>[]): Promise<number> {
     if (meals.length === 0) return 0;
     const rows = meals.map(m => ({ ...m, user_id: this.uid }));
-    let { error } = await this.supabase.from('meals').insert(rows.map(r => this.stripMissing(r)));
+    let { error } = await this.supabase.from('menus_meals').insert(rows.map(r => this.stripMissing(r)));
     while (error && this.learnMissingColumn(error, rows[0])) {
-      ({ error } = await this.supabase.from('meals').insert(rows.map(r => this.stripMissing(r))));
+      ({ error } = await this.supabase.from('menus_meals').insert(rows.map(r => this.stripMissing(r))));
     }
     if (error) throw error;
     return rows.length;
@@ -161,18 +161,18 @@ export class SupabaseService {
 
   async updateMeal(id: string, meal: Partial<Meal>): Promise<Meal> {
     return this.writeMeal(meal, p =>
-      this.supabase.from('meals').update(p).eq('id', id).select().single());
+      this.supabase.from('menus_meals').update(p).eq('id', id).select().single());
   }
 
   async deleteMeal(id: string): Promise<void> {
-    const { error } = await this.supabase.from('meals').delete().eq('id', id);
+    const { error } = await this.supabase.from('menus_meals').delete().eq('id', id);
     if (error) throw error;
   }
 
   // ───────────────────────── Weekly menu ─────────────────────────
   async getWeeklyMenu(): Promise<WeeklyMenu | null> {
     const { data, error } = await this.supabase
-      .from('weekly_menus')
+      .from('menus_weekly_menus')
       .select('*')
       .eq('user_id', this.uid)
       .order('created_at', { ascending: false })
@@ -184,8 +184,8 @@ export class SupabaseService {
 
   async saveWeeklyMenu(menu: WeeklyMenu): Promise<WeeklyMenu> {
     const query = menu.id
-      ? this.supabase.from('weekly_menus').update({ days: menu.days }).eq('id', menu.id)
-      : this.supabase.from('weekly_menus').insert({ user_id: this.uid, days: menu.days });
+      ? this.supabase.from('menus_weekly_menus').update({ days: menu.days }).eq('id', menu.id)
+      : this.supabase.from('menus_weekly_menus').insert({ user_id: this.uid, days: menu.days });
     const { data, error } = await query.select().single();
     if (error) throw error;
     return data;
@@ -194,7 +194,7 @@ export class SupabaseService {
   // ───────────────────────── Custom meal types ─────────────────────────
   async getCustomMealTypes(): Promise<CustomMealType[]> {
     const { data, error } = await this.supabase
-      .from('custom_meal_types')
+      .from('menus_custom_meal_types')
       .select('*')
       .eq('user_id', this.uid)
       .order('name');
@@ -204,7 +204,7 @@ export class SupabaseService {
 
   async addCustomMealType(type: Partial<CustomMealType>): Promise<CustomMealType> {
     const { data, error } = await this.supabase
-      .from('custom_meal_types')
+      .from('menus_custom_meal_types')
       .insert({ ...type, user_id: this.uid })
       .select()
       .single();
@@ -214,7 +214,7 @@ export class SupabaseService {
 
   async updateCustomMealType(id: string, type: Partial<CustomMealType>): Promise<CustomMealType> {
     const { data, error } = await this.supabase
-      .from('custom_meal_types')
+      .from('menus_custom_meal_types')
       .update(type)
       .eq('id', id)
       .select()
@@ -224,14 +224,14 @@ export class SupabaseService {
   }
 
   async deleteCustomMealType(id: string): Promise<void> {
-    const { error } = await this.supabase.from('custom_meal_types').delete().eq('id', id);
+    const { error } = await this.supabase.from('menus_custom_meal_types').delete().eq('id', id);
     if (error) throw error;
   }
 
   // ───────────────────────── Meal times ─────────────────────────
   async getMealTimes(): Promise<MealTime[]> {
     const { data, error } = await this.supabase
-      .from('meal_times')
+      .from('menus_meal_times')
       .select('*')
       .eq('user_id', this.uid)
       .order('order_index');
@@ -241,7 +241,7 @@ export class SupabaseService {
 
   async addMealTime(time: Partial<MealTime>): Promise<MealTime> {
     const { data, error } = await this.supabase
-      .from('meal_times')
+      .from('menus_meal_times')
       .insert({ ...time, user_id: this.uid })
       .select()
       .single();
@@ -251,7 +251,7 @@ export class SupabaseService {
 
   async updateMealTime(id: string, time: Partial<MealTime>): Promise<MealTime> {
     const { data, error } = await this.supabase
-      .from('meal_times')
+      .from('menus_meal_times')
       .update(time)
       .eq('id', id)
       .select()
@@ -261,14 +261,14 @@ export class SupabaseService {
   }
 
   async deleteMealTime(id: string): Promise<void> {
-    const { error } = await this.supabase.from('meal_times').delete().eq('id', id);
+    const { error } = await this.supabase.from('menus_meal_times').delete().eq('id', id);
     if (error) throw error;
   }
 
   // ───────────────────────── Menu config ─────────────────────────
   async getMenuConfig(): Promise<MenuConfig | null> {
     const { data, error } = await this.supabase
-      .from('menu_config')
+      .from('menus_menu_config')
       .select('*')
       .eq('user_id', this.uid)
       .maybeSingle();
@@ -283,8 +283,8 @@ export class SupabaseService {
     };
     const existing = await this.getMenuConfig();
     const query = existing?.id
-      ? this.supabase.from('menu_config').update(payload).eq('id', existing.id)
-      : this.supabase.from('menu_config').insert({ user_id: this.uid, ...payload });
+      ? this.supabase.from('menus_menu_config').update(payload).eq('id', existing.id)
+      : this.supabase.from('menus_menu_config').insert({ user_id: this.uid, ...payload });
     const { data, error } = await query.select().single();
     if (error) throw error;
     return data;
@@ -294,15 +294,14 @@ export class SupabaseService {
   /**
    * Search users by username or display name (excluding yourself).
    *
-   * user_profiles is shared with La Codicia del Sabio, which only lets other people
-   * read id, display_name, avatar_url and role: usernames are built from the email,
-   * so they stay private. search_users() matches the username on the server but
-   * never returns it.
+   * Other people can only read id, display_name and avatar_url from menus_profiles:
+   * usernames are built from the email, so they stay private. menus_search_users()
+   * matches the username on the server but never returns it.
    */
   async searchUsers(query: string): Promise<UserProfile[]> {
     const q = sanitizeSearch(query);
     if (q.length < 2) return [];
-    const { data, error } = await this.supabase.rpc('search_users', { p_query: q });
+    const { data, error } = await this.supabase.rpc('menus_search_users', { p_query: q });
     if (error) throw error;
     return ((data || []) as any[]).slice(0, 10).map((u) => ({
       id: u.id,
@@ -316,7 +315,7 @@ export class SupabaseService {
   async sendFriendRequest(targetId: string): Promise<'sent' | 'accepted'> {
     const myId = this.uid;
     const { data: existing, error: exError } = await this.supabase
-      .from('friendships')
+      .from('menus_friendships')
       .select('id, status, sender_id, receiver_id')
       .or(`and(sender_id.eq.${myId},receiver_id.eq.${targetId}),and(sender_id.eq.${targetId},receiver_id.eq.${myId})`);
     if (exError) throw exError;
@@ -333,7 +332,7 @@ export class SupabaseService {
     // A previously rejected request: reuse the row instead of creating duplicates.
     const rejected = (existing || []).find((r: any) => r.status === 'rejected' && r.sender_id === myId);
     if (rejected) {
-      const { error } = await this.supabase.from('friendships')
+      const { error } = await this.supabase.from('menus_friendships')
         .update({ status: 'pending', updated_at: new Date().toISOString() })
         .eq('id', rejected.id);
       if (error) throw error;
@@ -341,7 +340,7 @@ export class SupabaseService {
     }
 
     const { error } = await this.supabase
-      .from('friendships')
+      .from('menus_friendships')
       .insert({ sender_id: myId, receiver_id: targetId, status: 'pending' });
     if (error) throw error;
     return 'sent';
@@ -349,11 +348,11 @@ export class SupabaseService {
 
   async getFriendRequests(): Promise<FriendRequest[]> {
     const { data, error } = await this.supabase
-      .from('friendships')
+      .from('menus_friendships')
       .select(`
         *,
-        sender:user_profiles!sender_id(id, display_name, avatar_url),
-        receiver:user_profiles!receiver_id(id, display_name, avatar_url)
+        sender:menus_profiles!sender_id(id, display_name, avatar_url),
+        receiver:menus_profiles!receiver_id(id, display_name, avatar_url)
       `)
       .or(`sender_id.eq.${this.uid},receiver_id.eq.${this.uid}`)
       .order('created_at', { ascending: false });
@@ -367,7 +366,7 @@ export class SupabaseService {
 
   async getPendingRequestsCount(): Promise<number> {
     const { count, error } = await this.supabase
-      .from('friendships')
+      .from('menus_friendships')
       .select('id', { count: 'exact', head: true })
       .eq('receiver_id', this.uid)
       .eq('status', 'pending');
@@ -377,24 +376,24 @@ export class SupabaseService {
 
   async respondToFriendRequest(requestId: string, status: 'accepted' | 'rejected'): Promise<void> {
     const { error } = await this.supabase
-      .from('friendships')
+      .from('menus_friendships')
       .update({ status, updated_at: new Date().toISOString() })
       .eq('id', requestId);
     if (error) throw error;
   }
 
   async cancelFriendRequest(requestId: string): Promise<void> {
-    const { error } = await this.supabase.from('friendships').delete().eq('id', requestId);
+    const { error } = await this.supabase.from('menus_friendships').delete().eq('id', requestId);
     if (error) throw error;
   }
 
   async getFriends(): Promise<UserProfile[]> {
     const { data, error } = await this.supabase
-      .from('friendships')
+      .from('menus_friendships')
       .select(`
         *,
-        sender:user_profiles!sender_id(id, display_name, avatar_url),
-        receiver:user_profiles!receiver_id(id, display_name, avatar_url)
+        sender:menus_profiles!sender_id(id, display_name, avatar_url),
+        receiver:menus_profiles!receiver_id(id, display_name, avatar_url)
       `)
       .eq('status', 'accepted')
       .or(`sender_id.eq.${this.uid},receiver_id.eq.${this.uid}`);
@@ -418,7 +417,7 @@ export class SupabaseService {
 
   async removeFriend(friendId: string): Promise<void> {
     const { error } = await this.supabase
-      .from('friendships')
+      .from('menus_friendships')
       .delete()
       .eq('status', 'accepted')
       .or(`and(sender_id.eq.${this.uid},receiver_id.eq.${friendId}),and(sender_id.eq.${friendId},receiver_id.eq.${this.uid})`);
@@ -430,13 +429,13 @@ export class SupabaseService {
   async shareWithFriends(friendIds: string[], menuData: any): Promise<void> {
     if (friendIds.length === 0) return;
     const rows = friendIds.map(id => ({ owner_id: this.uid, shared_with_id: id, menu_data: menuData }));
-    const { error } = await this.supabase.from('shared_menus').insert(rows);
+    const { error } = await this.supabase.from('menus_shared_menus').insert(rows);
     if (error) throw error;
   }
 
   async getSharedMenus(): Promise<SharedMenu[]> {
     const { data, error } = await this.supabase
-      .from('shared_menus')
+      .from('menus_shared_menus')
       .select('*')
       .eq('shared_with_id', this.uid)
       .order('shared_at', { ascending: false });
@@ -446,7 +445,7 @@ export class SupabaseService {
     const ownerIds = [...new Set(menus.map(m => m.owner_id))];
     if (ownerIds.length > 0) {
       const { data: profiles } = await this.supabase
-        .from('user_profiles')
+        .from('menus_profiles')
         .select('id, display_name')
         .in('id', ownerIds);
       const byId = new Map((profiles || []).map((p: any) => [p.id, p]));
@@ -459,14 +458,14 @@ export class SupabaseService {
   }
 
   async deleteSharedMenu(id: string): Promise<void> {
-    const { error } = await this.supabase.from('shared_menus').delete().eq('id', id);
+    const { error } = await this.supabase.from('menus_shared_menus').delete().eq('id', id);
     if (error) throw error;
   }
 
   // ───────────────────────── Profile ─────────────────────────
   async getProfile(): Promise<(UserProfile & { username?: string; theme_colors?: any }) | null> {
     // Your own full profile (username included) only comes through get_my_profile().
-    const { data: rows, error } = await this.supabase.rpc('get_my_profile');
+    const { data: rows, error } = await this.supabase.rpc('menus_get_my_profile');
     if (error) throw error;
     const data = (Array.isArray(rows) ? rows[0] : rows) ?? null;
     if (data) {
@@ -477,7 +476,7 @@ export class SupabaseService {
 
   async updateProfile(profile: Record<string, any>): Promise<void> {
     const { error } = await this.supabase
-      .from('user_profiles')
+      .from('menus_profiles')
       .update({ ...profile, updated_at: new Date().toISOString() })
       .eq('id', this.uid);
     if (error) throw error;

@@ -61,7 +61,7 @@ export class PantryService {
     this.ownerId = this.shop.mode === 'remote' && this.shop.ownerId ? this.shop.ownerId : this.me;
 
     const { data, error } = await this.db
-      .from('pantry_items')
+      .from('menus_pantry_items')
       .select('*')
       .eq('list_owner', this.ownerId)
       .order('name');
@@ -95,7 +95,7 @@ export class PantryService {
       const local: PantryItem[] = JSON.parse(raw);
       const missing = local.filter(l => !this.items.some(i => sameItem(i.name, l.name)));
       if (missing.length) {
-        const { error } = await this.db.from('pantry_items').insert(missing.map(i => this.toRow(i)));
+        const { error } = await this.db.from('menus_pantry_items').insert(missing.map(i => this.toRow(i)));
         if (error) return;
         this.items.push(...missing);
       }
@@ -108,9 +108,12 @@ export class PantryService {
     this.channel = this.db
       .channel(`pantry-${this.ownerId}`)
       .on('postgres_changes',
-        { event: '*', schema: 'public', table: 'pantry_items', filter: `list_owner=eq.${this.ownerId}` },
+        {
+          event: '*', schema: 'public', table: 'menus_pantry_items',
+          filter: `list_owner=eq.${this.ownerId}`,
+        },
         () => this.scheduleReload())
-      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'pantry_items' },
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'menus_pantry_items' },
         payload => {
           const id = (payload.old as any)?.id;
           if (this.items.some(i => i.id === id)) {
@@ -155,7 +158,7 @@ export class PantryService {
     if (this.mode === 'local') { this.saveLocal(); return inserts.length + updates.length; }
     const rows = [...inserts, ...updates].map(i => this.toRow(i));
     if (rows.length) {
-      const { error } = await this.db.from('pantry_items').upsert(rows, { onConflict: 'id' });
+      const { error } = await this.db.from('menus_pantry_items').upsert(rows, { onConflict: 'id' });
       if (error) throw error;
     }
     return inserts.length + updates.length;
@@ -166,7 +169,7 @@ export class PantryService {
     this.emit();
     if (this.mode === 'local') return this.saveLocal();
     const row = this.toRow(item);
-    const { error } = await this.db.from('pantry_items')
+    const { error } = await this.db.from('menus_pantry_items')
       .update({ name: row.name, quantity: row.quantity, category: row.category, expires_on: row.expires_on, updated_at: new Date().toISOString() })
       .eq('id', item.id);
     if (error) throw error;
@@ -178,7 +181,7 @@ export class PantryService {
     this.items = this.items.filter(i => !set.has(i.id));
     this.emit();
     if (this.mode === 'local') return this.saveLocal();
-    const { error } = await this.db.from('pantry_items').delete().in('id', ids);
+    const { error } = await this.db.from('menus_pantry_items').delete().in('id', ids);
     if (error) throw error;
   }
 

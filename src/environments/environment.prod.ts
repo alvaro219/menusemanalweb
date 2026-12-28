@@ -1,5 +1,5 @@
 export const environment = {
   production: true,
-  supabaseUrl: 'https://tuqwzvlsaeqlhgjrgvze.supabase.co',
-  supabaseKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InR1cXd6dmxzYWVxbGhnanJndnplIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjM2MjQ4MTYsImV4cCI6MjA3OTIwMDgxNn0.HtsMDrny9mXAmSxmkfHaF04lFvIMYcK_SfDoT15ehL0',
+  supabaseUrl: 'https://psyoobholjwprhyzqndi.supabase.co',
+  supabaseKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBzeW9vYmhvbGp3cHJoeXpxbmRpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc4NDcwOTUsImV4cCI6MjExMzQyMzA5NX0.TmCm0nK2tlquIT7Xr81PTOFd3IzhC4kiw-D08H_ZgxQ',
 };
